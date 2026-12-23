@@ -975,6 +975,10 @@ impl App {
         }
         threads.retain(|thread| {
             is_visible_in_agents_overview(thread)
+                && crate::resume_picker::thread_visible_in_picker(
+                    thread.thread_source.as_ref(),
+                    self.config.tui_hide_delegated_chats,
+                )
                 && !ThreadId::from_string(&thread.id)
                     .is_ok_and(|id| self.threads.overview.is_archiving(&id))
         });

@@ -11,6 +11,22 @@ use crate::types::SkillsConfig;
 use pretty_assertions::assert_eq;
 
 #[test]
+fn context_error_compaction_is_opt_in_with_custom_codes() {
+    let default: ConfigToml = toml::from_str("").unwrap();
+    assert!(!default.auto_compact_on_context_error);
+    assert!(default.auto_compact_error_codes.is_empty());
+    let configured: ConfigToml = toml::from_str(
+        "auto_compact_on_context_error = true\nauto_compact_error_codes = ['vendor_context_full']",
+    )
+    .unwrap();
+    assert!(configured.auto_compact_on_context_error);
+    assert_eq!(
+        configured.auto_compact_error_codes,
+        vec!["vendor_context_full"]
+    );
+}
+
+#[test]
 fn parses_bundled_skills_config() {
     let cfg: ConfigToml = toml::from_str(
         r#"

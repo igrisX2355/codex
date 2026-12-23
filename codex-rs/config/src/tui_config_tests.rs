@@ -194,6 +194,14 @@ fn empty_tui_table_uses_config_defaults() {
     );
 }
 
+#[test]
+fn delegated_chat_filter_is_opt_in() {
+    let default: ConfigToml = toml::from_str("[tui]").unwrap();
+    assert!(!default.tui.unwrap().hide_delegated_chats);
+    let enabled: ConfigToml = toml::from_str("[tui]\nhide_delegated_chats = true").unwrap();
+    assert!(enabled.tui.unwrap().hide_delegated_chats);
+}
+
 fn notification_settings(toml: &str) -> TuiNotificationSettings {
     toml::from_str::<ConfigToml>(toml)
         .expect("valid config")

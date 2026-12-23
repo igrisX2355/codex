@@ -683,6 +683,10 @@ async fn execute_inner(
                 thread_start_params.model = Some(model);
             }
             let requested_daybreak = thread_start_params.daybreak_enabled;
+            thread_start_params.thread_source =
+                Some(codex_app_server_protocol::ThreadSource::Feature(
+                    codex_protocol::protocol::ThreadSource::TUI_DELEGATED_TASK.to_string(),
+                ));
             let mcp_registration = mcp.and_then(|mcp| {
                 mcp.install(&mut thread_start_params.config, /*thread*/ None)
             });

@@ -1,0 +1,56 @@
+name: Fork session regression tests
+
+on:
+  push:
+    branches: [termux-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      PROTOC: /usr/bin/protoc
+    defaults:
+      run:
+        working-directory: codex-rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.99.1"
+          components: rustfmt
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler pkg-config libcap-dev libssl-dev
+      - uses: ./.github/actions/setup-rusty-v8
+        with:
+          target: x86_64-unknown-linux-gnu
+      - name: Check changed Rust formatting
+        run: |
+          rustfmt --edition 2024 --config skip_children=true --check config/src/config_toml.rs config/src/config_toml_tests.rs config/src/types.rs config/src/tui_config_tests.rs core/src/config/mod.rs core/src/session/turn.rs core/src/session/turn_tests.rs core/tests/suite/compact.rs codex-api/src/error.rs codex-api/src/sse/responses_error_parser_tests.rs protocol/src/protocol.rs thread-manager-sample/src/main.rs tui/src/resume_picker.rs tui/src/dynamic_tools.rs tui/src/dynamic_tools_tests.rs tui/src/app/agents_overview.rs tui/src/app/agents_overview_tests.rs
+      - name: Config and Responses API regressions
+        run: cargo test --locked -p codex-config -p codex-api --lib
+      - name: Verify generated config schema
+        run: |
+          cargo run --locked -p codex-config-schema --bin codex-write-config-schema
+          python3 -c 'import json, pathlib, subprocess; expected = subprocess.check_output(["git", "show", "HEAD:codex-rs/core/config.schema.json"]); actual = pathlib.Path("core/config.schema.json").read_bytes(); assert json.loads(expected) == json.loads(actual), "config schema is stale"'
+      - name: Context recovery unit tests
+        run: cargo test --locked -p codex-core --lib context_error_recovery
+      - name: Provider session limit integration tests
+        run: cargo test --locked -p codex-core --test all provider_session_limit_recovery
+      - name: Existing terminal compaction preservation regressions
+        run: cargo test --locked -p codex-core --test all terminal_compaction_failure_preserves_usage_and_history
+      - name: Delegated chat filtering regressions
+        run: |
+          cargo test --locked -p codex-tui --lib delegated_chat
+          cargo test --locked -p codex-tui --lib dynamic_tools

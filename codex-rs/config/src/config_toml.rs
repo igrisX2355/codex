@@ -191,6 +191,12 @@ pub struct ConfigToml {
     /// Token usage threshold triggering auto-compaction of conversation history.
     pub model_auto_compact_token_limit: Option<i64>,
 
+    #[serde(default)]
+    pub auto_compact_on_context_error: bool,
+
+    #[serde(default)]
+    pub auto_compact_error_codes: Vec<String>,
+
     /// Controls whether the auto-compaction limit applies to the full context or
     /// only to tokens after the carried prefix in the current compaction window.
     pub model_auto_compact_token_limit_scope: Option<AutoCompactTokenLimitScope>,

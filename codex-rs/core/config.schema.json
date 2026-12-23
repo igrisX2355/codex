@@ -6009,6 +6009,10 @@
           "description": "Own the fullscreen transcript, including scrolling, selection, and search. Defaults to `true`; alternate-screen restrictions take precedence.",
           "type": "boolean"
         },
+        "hide_delegated_chats": {
+          "default": false,
+          "type": "boolean"
+        },
         "keymap": {
           "allOf": [
             {
@@ -8596,6 +8600,17 @@
       ],
       "default": null,
       "description": "Machine-local realtime audio device preferences used by realtime voice."
+    },
+    "auto_compact_error_codes": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "auto_compact_on_context_error": {
+      "default": false,
+      "type": "boolean"
     },
     "auto_review": {
       "allOf": [

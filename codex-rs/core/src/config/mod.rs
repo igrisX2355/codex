@@ -749,6 +749,10 @@ pub struct Config {
     /// Token usage threshold triggering auto-compaction of conversation history.
     pub model_auto_compact_token_limit: Option<i64>,
 
+    pub auto_compact_on_context_error: bool,
+
+    pub auto_compact_error_codes: Vec<String>,
+
     /// Controls whether `model_auto_compact_token_limit` applies to the full
     /// active context or only tokens after the carried compaction-window prefix.
     pub model_auto_compact_token_limit_scope: AutoCompactTokenLimitScope,
@@ -928,6 +932,8 @@ pub struct Config {
 
     /// Generate automatic TUI recaps. Manual `/recap` remains available when disabled.
     pub tui_auto_recap: bool,
+
+    pub tui_hide_delegated_chats: bool,
 
     /// Persisted startup availability NUX state for model tooltips.
     pub model_availability_nux: ModelAvailabilityNuxConfig,
@@ -5024,6 +5030,8 @@ impl Config {
             review_model,
             model_context_window: cfg.model_context_window,
             model_auto_compact_token_limit: cfg.model_auto_compact_token_limit,
+            auto_compact_on_context_error: cfg.auto_compact_on_context_error,
+            auto_compact_error_codes: cfg.auto_compact_error_codes.clone(),
             model_auto_compact_token_limit_scope: cfg
                 .model_auto_compact_token_limit_scope
                 .unwrap_or_default(),
@@ -5274,6 +5282,10 @@ impl Config {
                 .map(|t| t.show_server_version_notice)
                 .unwrap_or(true),
             tui_auto_recap: cfg.tui.as_ref().map(|t| t.auto_recap).unwrap_or(/*default*/ true),
+            tui_hide_delegated_chats: cfg
+                .tui
+                .as_ref()
+                .is_some_and(|t| t.hide_delegated_chats),
             model_availability_nux: cfg
                 .tui
                 .as_ref()

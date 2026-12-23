@@ -416,6 +416,83 @@ fn local_compaction_provider(server: &wiremock::MockServer) -> ModelProviderInfo
     provider
 }
 
+#[test_case::test_case(false, 0, "session_turn_limit_exceeded"; "disabled_preserves_existing_error")]
+#[test_case::test_case(true, 0, "session_turn_limit_exceeded"; "compacts_and_continues")]
+#[test_case::test_case(true, 1, "session_turn_limit_exceeded"; "retries_failed_compaction_once")]
+#[test_case::test_case(true, 2, "session_turn_limit_exceeded"; "stops_after_two_failures")]
+#[test_case::test_case(true, 0, "vendor_context_full"; "custom_code_compacts_and_continues")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_session_limit_recovery(
+    enabled: bool,
+    failed_compactions: usize,
+    code: &str,
+) -> Result<()> {
+    skip_if_no_network!(Ok(()));
+    let server = start_mock_server().await;
+    let failure = wiremock::ResponseTemplate::new(400).set_body_json(json!({
+        "error": {
+            "code": code,
+            "message": "当前会话模型已回复 100 轮。Run /compact to continue."
+        }
+    }));
+    let mut sequence = vec![failure.clone()];
+    if enabled {
+        sequence.extend(std::iter::repeat_n(failure, failed_compactions));
+        if failed_compactions < 2 {
+            for (message_id, text, response_id) in [
+                ("summary", SUMMARY_TEXT, "compacted"),
+                ("answer", "Task continued", "continued"),
+            ] {
+                sequence.push(
+                    wiremock::ResponseTemplate::new(200)
+                        .insert_header("content-type", "text/event-stream")
+                        .set_body_string(sse(vec![
+                            ev_assistant_message(message_id, text),
+                            ev_completed(response_id),
+                        ])),
+                );
+            }
+        }
+    }
+    let expected_requests = sequence.len();
+    let request_log = responses::mount_response_sequence(&server, sequence).await;
+    let provider = non_openai_model_provider(&server);
+    let extra_codes = vec!["vendor_context_full".to_string()];
+    let test = test_codex()
+        .with_config(move |config| {
+            config.model_provider = provider;
+            config.model_provider.stream_max_retries = Some(0);
+            config.model_auto_compact_token_limit = Some(200_000);
+            config.auto_compact_on_context_error = enabled;
+            config.auto_compact_error_codes = extra_codes;
+            set_test_compact_prompt(config);
+        })
+        .build(&server)
+        .await?;
+    test.start_text_turn("Continue the original task").await?;
+    let mut fallback = false;
+    let mut continued = false;
+    wait_for_event(&test.codex, |event| {
+        if let EventMsg::Warning(warning) = event {
+            fallback |= warning.message.contains("continue the task");
+        }
+        if let EventMsg::TurnComplete(completed) = event {
+            continued = completed.last_agent_message.as_deref() == Some("Task continued");
+        }
+        matches!(event, EventMsg::TurnComplete(_))
+    })
+    .await;
+    let requests = request_log.requests();
+    assert_eq!(requests.len(), expected_requests);
+    assert_eq!(fallback, enabled && failed_compactions == 2);
+    assert_eq!(continued, enabled && failed_compactions < 2);
+    if enabled && failed_compactions < 2 {
+        let resumed_body = requests.last().unwrap().body_json().to_string();
+        assert!(body_contains_text(&resumed_body, SUMMARY_TEXT));
+    }
+    Ok(())
+}
+
 fn model_info_with_context_window(slug: &str, context_window: i64) -> ModelInfo {
     let models_response = bundled_models_response().expect("bundled models.json should parse");
     let mut model_info = models_response

@@ -25,6 +25,29 @@ async fn make_test_app_with_chat() -> Box<App> {
 }
 
 #[tokio::test]
+async fn delegated_chat_config_filters_overview_without_removing_threads() {
+    let mut app = make_test_app().await;
+    let normal = overview_thread(ThreadId::new(), None, "My chat", ThreadStatus::Idle);
+    let mut delegated = overview_thread(ThreadId::new(), None, "Worker", ThreadStatus::Idle);
+    delegated.thread_source = Some(codex_app_server_protocol::ThreadSource::Feature(
+        codex_protocol::protocol::ThreadSource::TUI_DELEGATED_TASK.to_string(),
+    ));
+    let threads = vec![normal, delegated];
+    app.config.tui_hide_delegated_chats = true;
+    assert_eq!(
+        app.agents_overview_view(threads.clone(), None)
+            .thread_ids()
+            .len(),
+        1
+    );
+    app.config.tui_hide_delegated_chats = false;
+    assert_eq!(
+        app.agents_overview_view(threads, None).thread_ids().len(),
+        2
+    );
+}
+
+#[tokio::test]
 async fn overview_worktree_creation_busy_state() {
     let mut app = make_test_app().await;
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

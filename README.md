@@ -1,3 +1,101 @@
+# Custom Codex: Windows and Termux
+
+This fork's custom source is on **`termux-build`**. The upstream introduction
+and installers are preserved below, but those installers do **not** install this
+fork's changes.
+
+## Fork changes and usage
+
+- **Hide delegated chats:** optionally hide newly agent-created background tasks
+  from the resume/fork picker and `/agents` list without deleting, archiving, or
+  stopping them. Ordinary chats receiving task messages stay visible.
+- **Recover from provider session/context limits:** recognize structured errors
+  such as `session_turn_limit_exceeded`, compact automatically, and continue the
+  running task after a successful summary. Recovery allows at most **two
+  compaction attempts per user turn**, including repeated limits after success.
+  If recovery fails, it stops and suggests `/compact`, then `continue the task`.
+- **Custom provider codes:** add exact context-related error codes rather than
+  relying on English error text. Authentication, policy, quota, and general
+  service failures are not treated as reasons to compact.
+- **Separate Actions builds:** Windows x64 and Termux Android ARM64 artifacts,
+  plus a session regression-test workflow. Superseded builds are cancelled
+  automatically; documentation-only changes do not rebuild the binaries.
+
+### Enable the optional behavior
+
+Edit `~/.codex/config.toml` (`$HOME\.codex\config.toml` on Windows):
+
+```toml
+# Root-level settings go before [tui] or any other table.
+auto_compact_on_context_error = true
+# Optional: only codes that your provider fixes by summarizing context.
+auto_compact_error_codes = ["vendor_context_full"]
+
+[tui]
+hide_delegated_chats = true
+```
+
+Merge these keys into your existing config; do not duplicate `[tui]` or overwrite
+your provider/API-key settings. Restart Codex after editing. Both switches
+default to `false`; additional error codes default to an empty list.
+
+Hiding is reversible by setting `hide_delegated_chats = false`. Explicit task-ID
+access and inter-task messaging remain available. Older tasks without the new
+source metadata remain visible. A “Sent by Codex from task …” heading alone is
+not used to decide whether a chat should be hidden.
+
+Recovery reuses existing compaction, preserves the session, and does not submit
+a synthetic user message. Existing transport retry limits still apply within
+each compaction attempt. Unknown streamed errors must retain structured JSON to
+match custom codes. Providers that reject summarization itself may still need
+`/new` with a handoff summary; compaction cannot guarantee a server-side quota
+reset. See [configuration details](docs/config.md#fork-specific-session-options).
+
+### Download and run this fork
+
+Open this repository's **Actions** tab, choose a successful run on
+`termux-build`, and download the artifact from the matching commit:
+
+| Workflow | Artifact | Contents |
+| --- | --- | --- |
+| Termux Android ARM64 | `codex-termux-aarch64` | ARM64 Android binary archive and SHA-256 file |
+| Fork Windows x64 | `codex-windows-x64` | Windows CLI/server/helper ZIP and SHA-256 file |
+| Fork session regression tests | No binary | Config, API, recovery, and chat-filter regression results |
+
+Extract the downloaded artifact ZIP first. On Termux, check the inner archive
+and install the executable only after closing any old Codex sessions:
+
+```sh
+sha256sum -c codex-termux-aarch64.tar.gz.sha256
+tar -xzf codex-termux-aarch64.tar.gz
+mkdir -p "$HOME/.local/bin"
+install -m 755 codex-aarch64-linux-android "$HOME/.local/bin/codex"
+export PATH="$HOME/.local/bin:$PATH"
+codex --version
+codex --no-daemon
+```
+
+Add that PATH entry to your shell startup file if desired; use `command -v codex`
+to confirm which installation is selected. On Windows, extract the inner
+`codex-windows-x64.zip`, keep its executables together, and run
+`.\codex.exe --no-daemon` from PowerShell. These are custom build artifacts,
+not a guarantee of a complete standalone daemon installation; use `--no-daemon`
+if the CLI reports that no complete local package is available.
+
+Your config and sessions continue to use `~/.codex` unless `CODEX_HOME` overrides
+it. Back up that directory before replacing an existing installation. Do not
+put API keys in this repository or in bug reports.
+
+### Branch safety
+
+An active repository ruleset blocks force-pushes and deletion of `termux-build`,
+with no configured bypass actors. Normal fast-forward pushes are allowed; this
+is history protection, not a requirement for pull-request review or passing CI.
+
+---
+
+## Upstream Codex documentation
+
 <p align="center"><strong>Codex CLI</strong> is a coding agent from OpenAI that runs locally on your computer.
 <p align="center">
   <img src="https://github.com/openai/codex/blob/main/.github/codex-cli-splash.png" alt="Codex CLI splash" width="80%" />

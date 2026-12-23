@@ -1,0 +1,70 @@
+name: Fork Windows x64
+
+on:
+  push:
+    branches: [termux-build]
+    paths:
+      - 'codex-rs/**'
+      - '.github/workflows/fork-windows.yml'
+      - '.github/actions/**'
+      - 'third_party/v8/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 180
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_HOME: C:\c
+      CARGO_TARGET_DIR: C:\t
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      LIBSQLITE3_FLAGS: SQLITE_DISABLE_INTRINSIC
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable long Git paths
+        run: git config --global core.longpaths true
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.99.1"
+          targets: x86_64-pc-windows-msvc
+      - name: Install protoc
+        shell: pwsh
+        run: choco install protoc --no-progress -y
+      - uses: ./.github/actions/setup-rusty-v8
+        with:
+          target: x86_64-pc-windows-msvc
+      - uses: ./.github/actions/setup-msvc-env
+        with:
+          target: x86_64-pc-windows-msvc
+      - name: Build Windows CLI and server
+        working-directory: codex-rs
+        run: cargo build --locked --release --target x86_64-pc-windows-msvc --bin codex --bin codex-app-server --bin codex-exec-server --bin codex-windows-sandbox-setup --bin codex-command-runner
+      - name: Package Windows binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $release = "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release"
+          foreach ($binary in @('codex', 'codex-app-server', 'codex-exec-server', 'codex-windows-sandbox-setup', 'codex-command-runner')) {
+            Copy-Item "$release/$binary.exe" dist/
+          }
+          Compress-Archive -Path dist/* -DestinationPath codex-windows-x64.zip
+          $hash = (Get-FileHash codex-windows-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  codex-windows-x64.zip" | Set-Content -Encoding ascii codex-windows-x64.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codex-windows-x64
+          path: |
+            codex-windows-x64.zip
+            codex-windows-x64.zip.sha256
+          if-no-files-found: error

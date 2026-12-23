@@ -622,6 +622,7 @@ pub(crate) async fn run_turn(
 
     let mut next_step_context = Some(first_step_context);
     let mut guardian_budget_compacted = false;
+    let mut context_error_recovery = ContextErrorRecovery::default();
     let mut unfinished_plan_id = None;
     loop {
         // Note that pending_input would be something like a message the user
@@ -1233,6 +1234,83 @@ pub(crate) async fn run_turn(
                 break;
             }
             Err(e) => {
+                if turn_context.config.auto_compact_on_context_error
+                    && auto_summarization_enabled
+                    && is_recoverable_context_error(
+                        e.details(),
+                        &turn_context.config.auto_compact_error_codes,
+                    )
+                {
+                    let mut recovered = false;
+                    while !cancellation_token.is_cancelled()
+                        && context_error_recovery.take_attempt()
+                    {
+                        sess.send_event(
+                            &turn_context,
+                            EventMsg::Warning(WarningEvent {
+                                message: format!(
+                                    "Provider context/session limit reached; compacting context (attempt {}/2).",
+                                    context_error_recovery.attempts
+                                ),
+                            }),
+                        )
+                        .await;
+                        let result = run_auto_compact(
+                            &sess,
+                            Arc::clone(&step_context),
+                            Arc::clone(&step_context),
+                            &mut client_session,
+                            CompactionReason::ContextLimit,
+                            CompactionPhase::MidTurn,
+                            None,
+                            CompactionFallback::Foreground,
+                        )
+                        .await;
+                        match result {
+                            Ok(true) => {
+                                recovered = true;
+                                break;
+                            }
+                            Ok(false) => break,
+                            Err(error)
+                                if matches!(error.details(), CodexErrorDetails::Interrupted)
+                                    || crate::tasks::ends_turn_as_interrupted(&error) =>
+                            {
+                                return Err(error);
+                            }
+                            Err(error) => {
+                                let retryable = is_recoverable_context_error(
+                                    error.details(),
+                                    &turn_context.config.auto_compact_error_codes,
+                                ) || matches!(
+                                    error.details(),
+                                    CodexErrorDetails::Stream(_)
+                                        | CodexErrorDetails::RequestTimeout
+                                        | CodexErrorDetails::ResponseStreamFailed(_)
+                                );
+                                warn!(error = %error, "Context-error compaction failed");
+                                if !retryable {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if cancellation_token.is_cancelled() {
+                        return Err(CodexErr::new(CodexErrorDetails::Interrupted));
+                    }
+                    if recovered {
+                        client_session.discard_websocket_continuation("context_error_compaction");
+                        can_drain_pending_input = false;
+                        continue;
+                    }
+                    sess.send_event(
+                        &turn_context,
+                        EventMsg::Warning(WarningEvent {
+                            message: "Automatic context recovery stopped. Your session is preserved. Try /compact, then send `continue the task`. If the provider still rejects this session, start /new with a handoff summary.".into(),
+                        }),
+                    )
+                    .await;
+                }
                 let e = match work.on_error(e)? {
                     ControlFlow::Break(next) => {
                         if next.is_finished() {
@@ -1279,6 +1357,52 @@ pub(crate) async fn run_turn(
     }
 
     Ok(last_agent_message)
+}
+
+#[derive(Default)]
+struct ContextErrorRecovery {
+    attempts: u8,
+}
+
+impl ContextErrorRecovery {
+    fn take_attempt(&mut self) -> bool {
+        if self.attempts >= 2 {
+            return false;
+        }
+        self.attempts += 1;
+        true
+    }
+}
+
+fn is_recoverable_context_error(error: &CodexErrorDetails, extra_codes: &[String]) -> bool {
+    let body = match error {
+        CodexErrorDetails::ContextWindowExceeded => return true,
+        CodexErrorDetails::UnexpectedStatus(response)
+            if matches!(response.status.as_u16(), 400 | 413 | 422) =>
+        {
+            &response.body
+        }
+        CodexErrorDetails::InvalidRequest(body) | CodexErrorDetails::Stream(body) => body,
+        _ => return false,
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
+        return false;
+    };
+    let Some(code) = value
+        .pointer("/error/code")
+        .or_else(|| value.pointer("/response/error/code"))
+        .or_else(|| value.get("code"))
+        .and_then(serde_json::Value::as_str)
+    else {
+        return false;
+    };
+    matches!(
+        code,
+        "session_turn_limit_exceeded"
+            | "context_length_exceeded"
+            | "context_window_exceeded"
+            | "conversation_turn_limit_exceeded"
+    ) || extra_codes.iter().any(|configured| configured == code)
 }
 
 /// Keep the turn open after a text-only reply until the prompt resolves or new input arrives.
@@ -2417,6 +2541,15 @@ async fn run_sampling_request(
                 _ => err,
             },
         };
+
+        if turn_context.config.auto_compact_on_context_error
+            && is_recoverable_context_error(
+                err.details(),
+                &turn_context.config.auto_compact_error_codes,
+            )
+        {
+            return Err(err);
+        }
 
         if audio_recovery.output_started()
             && matches!(err.details(), CodexErrorDetails::InvalidAudioInput { .. })

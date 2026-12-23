@@ -3370,6 +3370,7 @@ pub enum ThreadSource {
 
 impl ThreadSource {
     pub const TUI_SIDE_CHAT: &str = "tui_side_chat";
+    pub const TUI_DELEGATED_TASK: &str = "tui_delegated_task";
 
     pub fn as_str(&self) -> &str {
         match self {

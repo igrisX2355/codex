@@ -427,6 +427,7 @@ impl ResumePickerAppServers {
 }
 
 struct AppServerPickerBackend {
+    hide_delegated_chats: bool,
     pending_archives: Vec<futures::future::BoxFuture<'static, ()>>,
     uses_remote_filesystem: bool,
     session: AppServerSession,
@@ -447,6 +448,7 @@ fn resume_picker_backends(
         .ordered
         .into_iter()
         .map(|session| AppServerPickerBackend {
+            hide_delegated_chats: config.tui_hide_delegated_chats,
             pending_archives: app_servers
                 .pending_archives
                 .remove(&session.backend_id())
@@ -922,6 +924,9 @@ fn spawn_app_server_page_loader(
 ) -> PickerBackground {
     spawn_app_server_page_loaders(
         vec![AppServerPickerBackend {
+            hide_delegated_chats: config
+                .as_ref()
+                .is_some_and(|config| config.tui_hide_delegated_chats),
             pending_archives: Vec::new(),
             uses_remote_filesystem,
             session: app_server,
@@ -947,6 +952,7 @@ fn spawn_app_server_page_loaders(
 
 fn spawn_app_server_source(backend: AppServerPickerBackend) -> sources::Source {
     let AppServerPickerBackend {
+        hide_delegated_chats,
         pending_archives,
         uses_remote_filesystem,
         session: app_server,
@@ -1002,7 +1008,7 @@ fn spawn_app_server_source(backend: AppServerPickerBackend) -> sources::Source {
                         matches!(request.mode, PageLoadMode::StateDbOnly),
                     );
                     let page = tokio::select! {
-                        page = load_app_server_page(&mut app_server, params) => page,
+                        page = load_app_server_page(&mut app_server, params, hide_delegated_chats) => page,
                         _ = bg_tx.closed() => continue,
                     };
                     let _ = bg_tx.send(BackgroundEvent::Page {
@@ -1253,6 +1259,7 @@ enum LoadTrigger {
 async fn load_app_server_page(
     app_server: &mut AppServerSession,
     params: ThreadListParams,
+    hide_delegated_chats: bool,
 ) -> std::io::Result<PickerPage> {
     let response = app_server
         .discover_threads(params)
@@ -1263,6 +1270,9 @@ async fn load_app_server_page(
         .data
         .into_iter()
         .filter_map(|thread| {
+            if !thread_visible_in_picker(thread.thread_source.as_ref(), hide_delegated_chats) {
+                return None;
+            }
             let history_mode = thread.history_mode;
             let row = row_from_app_server_thread(thread)?;
             let thread_id = row.thread_id?;
@@ -1278,6 +1288,18 @@ async fn load_app_server_page(
         num_scanned_files,
         reached_scan_cap: false,
     })
+}
+
+pub(crate) fn thread_visible_in_picker(
+    source: Option<&codex_app_server_protocol::ThreadSource>,
+    hide_delegated_chats: bool,
+) -> bool {
+    !hide_delegated_chats
+        || !matches!(
+            source,
+            Some(codex_app_server_protocol::ThreadSource::Feature(feature))
+                if feature == codex_protocol::protocol::ThreadSource::TUI_DELEGATED_TASK
+        )
 }
 
 impl SearchState {
@@ -4333,7 +4355,10 @@ mod tests {
                     .send(Ok(Ok(json!({"data": [], "nextCursor": "next"}))))
                     .unwrap();
             };
-            let (page, ()) = tokio::join!(load_app_server_page(&mut session, params), serve_page);
+            let (page, ()) = tokio::join!(
+                load_app_server_page(&mut session, params, false),
+                serve_page
+            );
             assert!(
                 matches!(page.unwrap().next_cursor, Some(PageCursor::AppServer(cursor)) if cursor == "next")
             );
@@ -7875,6 +7900,22 @@ session_picker_view = "dense"
         assert_eq!(row.path, None);
         assert_eq!(row.thread_id, Some(thread_id));
         assert_eq!(row.thread_name, Some(String::from("Named thread")));
+    }
+
+    #[test]
+    fn delegated_chat_visibility_uses_provenance_and_is_reversible() {
+        use codex_app_server_protocol::ThreadSource;
+        let delegated = ThreadSource::Feature(
+            codex_protocol::protocol::ThreadSource::TUI_DELEGATED_TASK.to_string(),
+        );
+        assert!(!thread_visible_in_picker(Some(&delegated), true));
+        assert!(thread_visible_in_picker(Some(&delegated), false));
+        assert!(thread_visible_in_picker(Some(&ThreadSource::User), true));
+        assert!(thread_visible_in_picker(None, true));
+        assert!(thread_visible_in_picker(
+            Some(&ThreadSource::Feature("tui_side_chat".into())),
+            true
+        ));
     }
 
     #[test]

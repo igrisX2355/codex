@@ -4,6 +4,24 @@ use super::*;
 use pretty_assertions::assert_eq;
 
 #[test]
+fn session_turn_limit_keeps_structured_error_for_context_recovery() {
+    let error = serde_json::json!({
+        "code": "session_turn_limit_exceeded",
+        "message": "当前会话模型已回复 100 轮。Run /compact to continue."
+    });
+    for parsed in [
+        parse_error_event(Some(&error), None).unwrap(),
+        parse_failed_response(Some(&serde_json::json!({"error": error}))),
+    ] {
+        let ApiError::InvalidRequest { message } = parsed else {
+            panic!("session limits must not be retried as transport failures");
+        };
+        let body: Value = serde_json::from_str(&message).unwrap();
+        assert_eq!(body["code"], "session_turn_limit_exceeded");
+    }
+}
+
+#[test]
 fn test_try_parse_retry_delay() {
     let err = Error {
         r#type: None,

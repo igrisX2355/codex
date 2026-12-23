@@ -21,6 +21,55 @@ use pretty_assertions::assert_eq;
 use std::sync::Arc;
 use tracing_subscriber::prelude::*;
 
+#[test]
+fn context_error_recovery_recognizes_codes_not_suggestive_prose() {
+    let limit = CodexErrorDetails::InvalidRequest(
+        r#"{"error":{"code":"session_turn_limit_exceeded","message":"Run /compact"}}"#.into(),
+    );
+    assert!(is_recoverable_context_error(&limit, &[]));
+    assert!(is_recoverable_context_error(
+        &CodexErrorDetails::ContextWindowExceeded,
+        &[]
+    ));
+    assert!(!is_recoverable_context_error(
+        &CodexErrorDetails::InvalidRequest("API key invalid; try /compact".into()),
+        &[]
+    ));
+    let custom = CodexErrorDetails::Stream(r#"{"error":{"code":"vendor_context_full"}}"#.into());
+    assert!(!is_recoverable_context_error(&custom, &[]));
+    assert!(is_recoverable_context_error(
+        &custom,
+        &["vendor_context_full".into()]
+    ));
+}
+
+#[test]
+fn context_error_recovery_has_two_attempts_per_turn() {
+    let mut recovery = ContextErrorRecovery::default();
+    assert!(recovery.take_attempt());
+    assert!(recovery.take_attempt());
+    assert!(!recovery.take_attempt());
+    assert!(!recovery.take_attempt());
+}
+
+#[test]
+fn context_error_recovery_does_not_compact_auth_or_service_failures() {
+    for status in [401, 403, 429, 503] {
+        let error =
+            CodexErrorDetails::UnexpectedStatus(codex_protocol::error::UnexpectedResponseError {
+                status: http::StatusCode::from_u16(status).unwrap(),
+                body: r#"{"error":{"code":"session_turn_limit_exceeded"}}"#.into(),
+                user_message: None,
+                url: None,
+                cf_ray: None,
+                request_id: None,
+                identity_authorization_error: None,
+                identity_error_code: None,
+            });
+        assert!(!is_recoverable_context_error(&error, &[]));
+    }
+}
+
 fn reserve_realtime_handoff(session: &mut Session) -> PreparedRealtimeInput {
     let mut history = RealtimeHistoryState::default();
     history.frame_enrollment = Some(true);

@@ -1322,6 +1322,12 @@ async fn task_creation_and_followup_start_background_turns() -> color_eyre::Resu
     .await
     .map_err(color_eyre::eyre::Error::msg)?;
     assert_eq!(child.sandbox, inherited_sandbox);
+    assert_eq!(
+        child.thread.thread_source,
+        Some(codex_app_server_protocol::ThreadSource::Feature(
+            codex_protocol::protocol::ThreadSource::TUI_DELEGATED_TASK.to_string()
+        ))
+    );
 
     let continued = response_json(
         call_tool(

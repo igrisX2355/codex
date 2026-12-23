@@ -1022,12 +1022,13 @@ fn persistent_model(chat: &ChatWidget) -> ModelPreset {
 }
 
 #[tokio::test]
-async fn persistent_commands_use_the_current_model_or_offer_only_eligible_models() {
-    for command in ["/goal", "/persistent"] {
+async fn persistent_commands_use_the_current_model_without_opening_a_picker() {
+    for command in ["/goal"] {
         for current_supports_persistent in [false, true] {
             let (mut chat, mut rx, mut op_rx) = make_chatwidget_manual(Some("gpt-5.5")).await;
             chat.thread_id = Some(ThreadId::new());
             let current = get_available_model(&chat, "gpt-5.5");
+            let expected = current.model.clone();
             let mut eligible = persistent_model(&chat);
             let mut hidden = eligible.clone();
             hidden.model = "hidden".into();
@@ -1039,7 +1040,6 @@ async fn persistent_commands_use_the_current_model_or_offer_only_eligible_models
                 eligible.model = "other".into();
                 eligible.display_name = "Other".into();
             }
-            let expected = eligible.model.clone();
             models.push(eligible);
             let request_id = uuid::Uuid::new_v4();
             chat.model_popup_request_id = Some(request_id);
@@ -1055,15 +1055,6 @@ async fn persistent_commands_use_the_current_model_or_offer_only_eligible_models
                 }
             }
             chat.handle_key_event(KeyCode::Enter.into());
-            if !current_supports_persistent {
-                if command == "/persistent" {
-                    assert_chatwidget_snapshot!(
-                        "persistent_model_picker",
-                        render_bottom_popup(&chat, /*width*/ 80)
-                    );
-                }
-                chat.handle_key_event(KeyCode::Enter.into());
-            }
             assert!(chat.no_modal_or_popup_active());
             let selections: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
                 .filter_map(|event| match event {

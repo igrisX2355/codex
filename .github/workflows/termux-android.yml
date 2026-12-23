@@ -1,0 +1,62 @@
+name: Termux Android ARM64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      PROTOC: /usr/bin/protoc
+      CC_aarch64_linux_android: aarch64-linux-android28-clang
+      CXX_aarch64_linux_android: aarch64-linux-android28-clang++
+      AR_aarch64_linux_android: llvm-ar
+      CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: aarch64-linux-android28-clang
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler pkg-config libcap-dev
+      - name: Set up Android NDK
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r29
+          add-to-path: false
+      - name: Configure Android toolchain
+        run: |
+          echo "ANDROID_NDK_HOME=${{ steps.ndk.outputs.ndk-path }}" >> "$GITHUB_ENV"
+          echo "${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+      - name: Patch upstream MXC Android cfg gap
+        working-directory: codex-rs
+        run: |
+          set -euo pipefail
+          cargo fetch
+          file="$(find "$HOME/.cargo/git/checkouts/mxc-" -path '*/src/mxc-sdk/src/core/mxc_engine/dispatch.rs' -print -quit)"
+          test -n "$file"
+          sed -i '/crate::mxc_engine::run::log_policy_hash(request, logger);/i\    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]' "$file"
+      - name: Build Codex
+        working-directory: codex-rs
+        run: cargo build --release --target aarch64-linux-android --bin codex
+      - name: Package Termux binary
+        run: |
+          mkdir -p dist
+          cp codex-rs/target/aarch64-linux-android/release/codex dist/codex-aarch64-linux-android
+          tar -C dist -czf codex-termux-aarch64.tar.gz codex-aarch64-linux-android
+          sha256sum codex-termux-aarch64.tar.gz > codex-termux-aarch64.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codex-termux-aarch64
+          path: |
+            codex-termux-aarch64.tar.gz
+            codex-termux-aarch64.tar.gz.sha256
+          if-no-files-found: error

@@ -184,10 +184,9 @@ impl ChatWidget {
                 "Persistent mode is unavailable while using Reserve.".into(),
                 /*hint*/ None,
             );
-        } else if !active && !self.persistent_models().any(|model| model.model == current) {
+        } else if !active && cmd == SlashCommand::Persistent {
             self.open_persistent_model_picker();
             self.defer_input_until_settings_applied();
-            return;
         } else if !active || cmd == SlashCommand::Persistent {
             // /goal can enable persistent mode, but only /persistent can turn it off.
             let next = if active {

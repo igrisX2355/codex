@@ -528,7 +528,7 @@ impl ChatWidget {
             SlashCommand::Persistent => self.handle_persistent_command(cmd),
             SlashCommand::Goal
                 if source != SlashCommandDispatchSource::Queued
-                    && self.persistent_mode_available() =>
+                    && self.config.features.enabled(Feature::Goals) =>
             {
                 self.handle_persistent_command(cmd);
             }

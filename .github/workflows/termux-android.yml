@@ -3,10 +3,19 @@ name: Termux Android ARM64
 on:
   push:
     branches: [termux-build]
+    paths:
+      - 'codex-rs/**'
+      - '.github/workflows/termux-android.yml'
+      - '.github/actions/**'
+      - 'third_party/v8/**'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: termux-android-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:

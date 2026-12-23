@@ -3,10 +3,19 @@ name: Fork session regression tests
 on:
   push:
     branches: [termux-build]
+    paths:
+      - 'codex-rs/**'
+      - '.github/workflows/fork-session-checks.yml'
+      - '.github/actions/**'
+      - 'third_party/v8/**'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: fork-session-checks-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -19,6 +28,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
       PROTOC: /usr/bin/protoc
+      RUST_MIN_STACK: "8388608"
     defaults:
       run:
         working-directory: codex-rs

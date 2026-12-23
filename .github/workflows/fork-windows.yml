@@ -3,10 +3,19 @@ name: Fork Windows x64
 on:
   push:
     branches: [termux-build]
+    paths:
+      - 'codex-rs/**'
+      - '.github/workflows/fork-windows.yml'
+      - '.github/actions/**'
+      - 'third_party/v8/**'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: fork-windows-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:

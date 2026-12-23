@@ -19,6 +19,10 @@ jobs:
       CXX_aarch64_linux_android: aarch64-linux-android28-clang++
       AR_aarch64_linux_android: llvm-ar
       CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: aarch64-linux-android28-clang
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -49,7 +53,7 @@ jobs:
           sed -i '/crate::mxc_engine::run::log_policy_hash(request, logger);/i\    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]' "$file"
       - name: Build Codex
         working-directory: codex-rs
-        run: cargo build --release --target aarch64-linux-android --bin codex
+        run: cargo build --release --target aarch64-linux-android --package codex-cli --bin codex
       - name: Package Termux binary
         run: |
           mkdir -p dist

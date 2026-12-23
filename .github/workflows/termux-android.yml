@@ -1,6 +1,8 @@
 name: Termux Android ARM64
 
 on:
+  push:
+    branches: [termux-build]
   workflow_dispatch:
 
 permissions:
@@ -41,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo fetch
-          file="$(find "$HOME/.cargo/git/checkouts/mxc-" -path '*/src/mxc-sdk/src/core/mxc_engine/dispatch.rs' -print -quit)"
+          file="$(find "$HOME/.cargo/git/checkouts" -path '*/src/mxc-sdk/src/core/mxc_engine/dispatch.rs' -print -quit)"
           test -n "$file"
           sed -i '/crate::mxc_engine::run::log_policy_hash(request, logger);/i\    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]' "$file"
       - name: Build Codex

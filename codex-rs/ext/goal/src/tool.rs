@@ -28,6 +28,7 @@ use crate::analytics::GoalAnalytics;
 use crate::analytics::GoalEventAttribution;
 use crate::events::GoalEventEmitter;
 use crate::metrics::GoalMetrics;
+use crate::autopilot::now_millis;
 use crate::runtime::GoalRuntimeHandle;
 use crate::steering::GOAL_OBJECTIVE_CONTEXT;
 
@@ -219,7 +220,8 @@ impl GoalToolExecutor {
         request.objective = request.objective.trim().to_string();
         validate_thread_goal_objective(&request.objective)
             .map_err(FunctionCallError::RespondToModel)?;
-        request.token_budget = request.token_budget.or(self.max_goal_token_budget);
+        // Goals are unlimited by default; `max_goal_token_budget` only bounds an
+        // explicitly requested budget and never caps an unbudgeted goal.
         validate_goal_budget(request.token_budget, self.max_goal_token_budget)
             .map_err(FunctionCallError::RespondToModel)?;
 
@@ -283,6 +285,26 @@ impl GoalToolExecutor {
             ));
         }
 
+        if args.status == ThreadGoalStatus::Complete {
+            if let Ok(Some(deadline)) = self
+                .state_db
+                .thread_goals()
+                .get_thread_goal_deadline(self.thread_id)
+                .await
+            {
+                if now_millis() < deadline.deadline_at_ms {
+                    let remaining_seconds = deadline
+                        .deadline_at_ms
+                        .saturating_sub(now_millis())
+                        .saturating_add(999)
+                        / 1_000;
+                    return Err(FunctionCallError::RespondToModel(format!(
+                        "this timed autopilot goal cannot be marked complete yet; keep working for approximately {remaining_seconds} more seconds"
+                    )));
+                }
+            }
+        }
+
         self.account_active_goal_progress(
             match args.status {
                 ThreadGoalStatus::Complete => codex_state::GoalAccountingMode::ActiveOrComplete,
@@ -321,6 +343,11 @@ impl GoalToolExecutor {
                     "cannot update goal because this thread has no goal".to_string(),
                 )
             })?;
+        let _ = self
+            .state_db
+            .thread_goals()
+            .clear_thread_goal_deadline(self.thread_id)
+            .await;
         self.metrics
             .record_terminal_if_status_changed(previous_status, &goal);
         self.analytics.status_changed(

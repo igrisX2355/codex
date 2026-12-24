@@ -64,3 +64,5 @@ jobs:
         run: |
           cargo test --locked -p codex-tui --lib delegated_chat
           cargo test --locked -p codex-tui --lib dynamic_tools
+      - name: Goal autopilot regressions
+        run: cargo test --locked -p codex-goal-extension --test autopilot_intent

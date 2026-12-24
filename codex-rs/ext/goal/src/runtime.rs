@@ -480,6 +480,43 @@ impl GoalRuntimeHandle {
             self.inner.accounting_state.clear_active_goal();
             return Ok(());
         }
+        // Enforce a host-side wall-clock deadline for autopilot goals. When it
+        // elapses, stop cleanly instead of starting another continuation turn.
+        if let Ok(Some(deadline)) = self
+            .inner
+            .state_dbs
+            .thread_goals()
+            .get_thread_goal_deadline(self.thread_id())
+            .await
+            && deadline.goal_id == goal.goal_id
+            && crate::autopilot::now_millis() >= deadline.deadline_at_ms
+        {
+            if let Err(err) = self
+                .inner
+                .state_dbs
+                .thread_goals()
+                .update_thread_goal(
+                    self.thread_id(),
+                    codex_state::GoalUpdate {
+                        objective: None,
+                        status: Some(codex_state::ThreadGoalStatus::BudgetLimited),
+                        token_budget: None,
+                        expected_goal_id: Some(goal.goal_id.clone()),
+                    },
+                )
+                .await
+            {
+                tracing::warn!("failed to stop goal at deadline: {err}");
+            }
+            self.inner.accounting_state.clear_active_goal();
+            let _ = self
+                .inner
+                .state_dbs
+                .thread_goals()
+                .clear_thread_goal_deadline(self.thread_id())
+                .await;
+            return Ok(());
+        }
         let start_options = thread
             .thread_extension_data()
             .get::<TurnStartOptions>()

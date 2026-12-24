@@ -691,6 +691,7 @@ async fn shadow_intake_enrolls_only_new_opted_in_roots(
         session_store: &session,
         thread_store: thread,
         turn_store: &turn,
+        user_text: None,
         has_output_schema: false,
     };
     let turns = &registry.turn_lifecycle_contributors()[0];

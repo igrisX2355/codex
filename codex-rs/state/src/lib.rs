@@ -83,6 +83,7 @@ pub use model::ThreadAttachmentOwner;
 pub use model::ThreadAttachmentOwnerPage;
 pub use model::ThreadAttachmentPage;
 pub use model::ThreadGoal;
+pub use model::ThreadGoalDeadline;
 pub use model::ThreadGoalStatus;
 pub use model::ThreadMetadata;
 pub use model::ThreadMetadataBuilder;

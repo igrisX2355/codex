@@ -100,7 +100,8 @@ async fn installed_goal_tools_create_goal_and_fill_empty_preview() -> anyhow::Re
 }
 
 #[tokio::test]
-async fn installed_goal_tools_apply_maximum_token_budget() -> anyhow::Result<()> {
+async fn installed_goal_tools_reject_oversized_budget_and_default_unlimited(
+) -> anyhow::Result<()> {
     let runtime = test_runtime().await?;
     let thread_id = test_thread_id()?;
     seed_thread_metadata(runtime.as_ref(), thread_id).await?;
@@ -142,9 +143,11 @@ async fn installed_goal_tools_apply_maximum_token_budget() -> anyhow::Result<()>
         json!({ "objective": "default goal budget" }),
     );
     let output = create_tool.handle(invocation.clone()).await?;
+    // Goals are unlimited by default; the configured maximum only caps an
+    // explicitly requested budget.
     assert_eq!(
         output.code_mode_result(&invocation.payload).into_json()["goal"]["tokenBudget"],
-        json!(100)
+        json!(null)
     );
     Ok(())
 }
@@ -275,6 +278,7 @@ async fn create_goal_resets_baseline_before_turn_stop_accounting() -> anyhow::Re
                 session_store: &harness.session_store,
                 thread_store: &harness.thread_store,
                 turn_store: &ExtensionData::new("missing-baseline"),
+                user_text: None,
                 has_output_schema: false,
             })
             .await;
@@ -1575,7 +1579,7 @@ async fn goal_service_enforces_maximum_token_budget_on_creation_and_updates() ->
             std::future::ready(Ok(())),
         )
         .await?;
-    assert_eq!(goal.goal.token_budget, Some(100));
+    assert_eq!(goal.goal.token_budget, None);
 
     let error = service
         .set_thread_goal(
@@ -1601,7 +1605,7 @@ async fn goal_service_enforces_maximum_token_budget_on_creation_and_updates() ->
             .await?
             .expect("goal should remain unchanged")
             .token_budget,
-        Some(100)
+        None
     );
 
     let goal = service
@@ -1632,7 +1636,7 @@ async fn goal_service_enforces_maximum_token_budget_on_creation_and_updates() ->
             std::future::ready(Ok(())),
         )
         .await?;
-    assert_eq!(goal.goal.token_budget, Some(100));
+    assert_eq!(goal.goal.token_budget, None);
     Ok(())
 }
 
@@ -1829,6 +1833,7 @@ impl GoalExtensionHarness {
                     session_store: &self.session_store,
                     thread_store: &self.thread_store,
                     turn_store: &turn_store,
+                    user_text: None,
                     has_output_schema: false,
                 })
                 .await;

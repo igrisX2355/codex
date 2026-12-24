@@ -337,9 +337,11 @@ impl Session {
             Arc::clone(&turn.turn_state)
         };
         turn_state.lock().await.token_usage_at_turn_start = token_usage_at_turn_start.clone();
+        let turn_user_text = first_user_text(&input);
         self.emit_turn_start_lifecycle(
             turn_context.as_ref(),
             Some(&token_usage_at_turn_start),
+            turn_user_text.as_deref(),
             codex_extension_api::TurnStartPhase::BeforeTaskRegistration,
         )
         .await;
@@ -1270,3 +1272,30 @@ impl FinishingTurn {
 #[cfg(test)]
 #[path = "mod_tests.rs"]
 mod tests;
+
+/// Collects the text of the user inputs that opened a turn so extensions can
+/// inspect the explicit request. Returns `None` when the turn carried no user
+/// text (automatic continuations, tool results, and other non-user turns).
+pub(super) fn first_user_text(input: &[TurnInput]) -> Option<String> {
+    let mut parts: Vec<&str> = Vec::new();
+    for entry in input {
+        if let TurnInput::UserInput { content, .. } = entry {
+            for item in content {
+                match item {
+                    codex_user_input::ResolvedUserInput::Text { text, .. }
+                    | codex_user_input::ResolvedUserInput::ReviewPrompt { text } => {
+                        if !text.is_empty() {
+                            parts.push(text.as_str());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("\n"))
+    }
+}

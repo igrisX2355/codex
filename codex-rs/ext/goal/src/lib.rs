@@ -3,6 +3,7 @@
 mod accounting;
 mod analytics;
 mod api;
+mod autopilot;
 mod events;
 mod extension;
 mod metrics;
@@ -16,6 +17,10 @@ pub use api::GoalServiceError;
 pub use api::GoalSetOutcome;
 pub use api::GoalSetRequest;
 pub use api::GoalTokenBudgetUpdate;
+pub use autopilot::PersistentIntent;
+pub use autopilot::detect_persistent_intent;
+pub use autopilot::objective_from_prompt;
+pub use autopilot::start_persistent_goal;
 pub use codex_tools::CREATE_GOAL_TOOL_NAME;
 pub use codex_tools::GET_GOAL_TOOL_NAME;
 pub use codex_tools::UPDATE_GOAL_TOOL_NAME;

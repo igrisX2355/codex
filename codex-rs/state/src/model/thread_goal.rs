@@ -115,3 +115,13 @@ impl TryFrom<ThreadGoalRow> for ThreadGoal {
         })
     }
 }
+
+/// Host-side wall-clock deadline attached to a durable goal. The `goal_id`
+/// lets a deadline survive goal replacement without leaking onto a new goal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadGoalDeadline {
+    pub thread_id: ThreadId,
+    pub goal_id: String,
+    pub deadline_at_ms: i64,
+    pub budget_seconds: i64,
+}

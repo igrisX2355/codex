@@ -18,6 +18,7 @@ impl Session {
         self: &Arc<Self>,
         turn_context: &TurnContext,
         token_usage_at_turn_start: Option<&TokenUsage>,
+        user_text: Option<&str>,
         phase: TurnStartPhase,
     ) {
         let metadata: Arc<dyn TurnAnalyticsMetadata> = turn_context.turn_metadata_state.clone();
@@ -38,6 +39,7 @@ impl Session {
                     session_store: &self.services.session_extension_data,
                     thread_store: &self.services.thread_extension_data,
                     turn_store: turn_context.extension_data.as_ref(),
+                    user_text,
                     has_output_schema: turn_context.final_output_json_schema.is_some(),
                 })
                 .await;

@@ -165,7 +165,8 @@ impl GoalService {
         let token_budget = match token_budget {
             GoalTokenBudgetUpdate::Keep => None,
             GoalTokenBudgetUpdate::Set(token_budget) => {
-                Some(token_budget.or(max_goal_token_budget))
+                // Unlimited by default: only an explicitly requested budget is set.
+                Some(token_budget)
             }
         };
 
@@ -240,7 +241,7 @@ impl GoalService {
                         thread_id,
                         objective,
                         status.unwrap_or(codex_state::ThreadGoalStatus::Active),
-                        token_budget.flatten().or(max_goal_token_budget),
+                        token_budget.flatten(),
                     )
                     .await
                     .map_err(|err| {

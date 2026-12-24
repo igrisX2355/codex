@@ -155,6 +155,74 @@ SELECT EXISTS(
         Ok(())
     }
 
+    /// Stores or replaces the wall-clock deadline for a goal. The `goal_id`
+    /// guard lets a stale deadline be ignored after the goal is replaced.
+    pub async fn set_thread_goal_deadline(
+        &self,
+        thread_id: ThreadId,
+        goal_id: &str,
+        deadline_at_ms: i64,
+        budget_seconds: i64,
+    ) -> anyhow::Result<()> {
+        let now_ms = datetime_to_epoch_millis(Utc::now());
+        sqlx::query(
+            r#"
+INSERT INTO thread_goal_deadlines (
+    thread_id,
+    goal_id,
+    deadline_at_ms,
+    budget_seconds,
+    created_at_ms
+) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(thread_id) DO UPDATE SET
+    goal_id = excluded.goal_id,
+    deadline_at_ms = excluded.deadline_at_ms,
+    budget_seconds = excluded.budget_seconds,
+    created_at_ms = excluded.created_at_ms
+            "#,
+        )
+        .bind(thread_id.to_string())
+        .bind(goal_id)
+        .bind(deadline_at_ms)
+        .bind(budget_seconds)
+        .bind(now_ms)
+        .execute_with_busy_retry(self.pool.as_ref())
+        .await?;
+
+        Ok(())
+    }
+
+    pub async fn get_thread_goal_deadline(
+        &self,
+        thread_id: ThreadId,
+    ) -> anyhow::Result<Option<crate::ThreadGoalDeadline>> {
+        let row = sqlx::query(
+            r#"
+SELECT
+    thread_id,
+    goal_id,
+    deadline_at_ms,
+    budget_seconds
+FROM thread_goal_deadlines
+WHERE thread_id = ?
+            "#,
+        )
+        .bind(thread_id.to_string())
+        .fetch_optional(self.pool.as_ref())
+        .await?;
+
+        row.map(|row| thread_goal_deadline_from_row(&row)).transpose()
+    }
+
+    pub async fn clear_thread_goal_deadline(&self, thread_id: ThreadId) -> anyhow::Result<()> {
+        sqlx::query("DELETE FROM thread_goal_deadlines WHERE thread_id = ?")
+            .bind(thread_id.to_string())
+            .execute_with_busy_retry(self.pool.as_ref())
+            .await?;
+
+        Ok(())
+    }
+
     pub async fn replace_thread_goal(
         &self,
         thread_id: ThreadId,
@@ -618,6 +686,19 @@ RETURNING
 
 fn thread_goal_from_row(row: &sqlx::sqlite::SqliteRow) -> anyhow::Result<crate::ThreadGoal> {
     ThreadGoalRow::try_from_row(row).and_then(crate::ThreadGoal::try_from)
+}
+
+fn thread_goal_deadline_from_row(
+    row: &sqlx::sqlite::SqliteRow,
+) -> anyhow::Result<crate::ThreadGoalDeadline> {
+    use sqlx::Row;
+
+    Ok(crate::ThreadGoalDeadline {
+        thread_id: ThreadId::try_from(row.try_get::<String, _>("thread_id")?)?,
+        goal_id: row.try_get("goal_id")?,
+        deadline_at_ms: row.try_get("deadline_at_ms")?,
+        budget_seconds: row.try_get("budget_seconds")?,
+    })
 }
 
 fn status_after_budget_limit(

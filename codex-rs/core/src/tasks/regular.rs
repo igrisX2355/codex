@@ -48,6 +48,7 @@ pub(super) async fn run(
     cancellation: CancellationToken,
 ) {
     let mut requirements = McpStartupRequirements::default();
+    let user_text = super::first_user_text(&input);
     let mut result = async {
         let token = cancellation.child_token();
         let prewarmed_client_session = async {
@@ -57,6 +58,7 @@ pub(super) async fn run(
                 .emit_turn_start_lifecycle(
                     &ctx,
                     /*token_usage_at_turn_start*/ None,
+                    user_text.as_deref(),
                     TurnStartPhase::RegularTaskStart,
                 )
                 .or_cancel(&token)

@@ -54,6 +54,7 @@ use crate::runtime::GoalRuntimeConfig;
 use crate::runtime::GoalRuntimeHandle;
 use crate::steering::budget_limit_steering_item;
 use crate::tool::GoalToolExecutor;
+use crate::tool::protocol_goal_from_state;
 
 #[derive(Clone, Debug)]
 pub struct GoalExtensionConfig {
@@ -296,6 +297,40 @@ where
                 )
             {
                 accounting.mark_turn_goal_active(input.turn_id, goal.goal_id);
+            }
+
+            // Explicit "run for N hours" / "keep going until done" requests start
+            // a durable, unlimited-budget goal so the host keeps driving the work
+            // after the model ends a turn with a summary.
+            if runtime.tools_available()
+                && !input.has_output_schema
+                && let Some(user_text) = input.user_text
+                && let Some(intent) = crate::autopilot::detect_persistent_intent(user_text)
+            {
+                match crate::autopilot::start_persistent_goal(
+                    self.state_dbs.as_ref(),
+                    runtime.thread_id(),
+                    intent,
+                    user_text,
+                )
+                .await
+                {
+                    Ok(Some(goal)) => {
+                        accounting.mark_turn_goal_active(input.turn_id, goal.goal_id.clone());
+                        self.event_emitter.thread_goal_updated(
+                            format!("{}:autopilot-goal", input.turn_id),
+                            Some(input.turn_id.to_string()),
+                            protocol_goal_from_state(goal),
+                        );
+                    }
+                    Ok(None) => {}
+                    Err(err) => {
+                        tracing::warn!(
+                            "failed to start persistent goal for {}: {err}",
+                            runtime.thread_id()
+                        );
+                    }
+                }
             }
         })
     }

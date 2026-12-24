@@ -3877,7 +3877,8 @@ async fn thread_goal_set_enforces_configured_maximum_token_budget() -> Result<()
         .await?;
     let creation: ThreadGoalSetResponse =
         timeout(DEFAULT_READ_TIMEOUT, mcp.read_response(creation_id)).await??;
-    assert_eq!(creation.goal.token_budget, Some(100));
+    // Unlimited by default: an unspecified budget is not capped to the maximum.
+    assert_eq!(creation.goal.token_budget, None);
 
     let clear_budget_id = mcp
         .send_raw_request(
@@ -3887,7 +3888,7 @@ async fn thread_goal_set_enforces_configured_maximum_token_budget() -> Result<()
         .await?;
     let clear_budget: ThreadGoalSetResponse =
         timeout(DEFAULT_READ_TIMEOUT, mcp.read_response(clear_budget_id)).await??;
-    assert_eq!(clear_budget.goal.token_budget, Some(100));
+    assert_eq!(clear_budget.goal.token_budget, None);
 
     let oversized_update_id = mcp
         .send_raw_request(

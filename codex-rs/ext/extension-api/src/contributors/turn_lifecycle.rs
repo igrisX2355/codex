@@ -31,6 +31,9 @@ pub struct TurnStartInput<'a> {
     pub thread_store: &'a ExtensionData,
     /// Store scoped to this turn runtime.
     pub turn_store: &'a ExtensionData,
+    /// Concatenated text of the user inputs that opened this turn, when any.
+    /// Absent for automatic goal continuations and tool-driven turns.
+    pub user_text: Option<&'a str>,
     /// Whether a JSON Schema constrains this turn's final assistant message.
     pub has_output_schema: bool,
 }

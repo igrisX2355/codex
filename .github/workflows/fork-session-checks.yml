@@ -29,7 +29,9 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
       RUSTC_WRAPPER: sccache
-      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_GHA_ENABLED: "false"
+      SCCACHE_DIR: ${{ github.workspace }}/.sccache
+      SCCACHE_CACHE_SIZE: 4G
       PROTOC: /usr/bin/protoc
       RUST_MIN_STACK: "8388608"
     defaults:
@@ -42,6 +44,14 @@ jobs:
           toolchain: "1.99.1"
           components: rustfmt
       - uses: mozilla-actions/sccache-action@fd02668681acd5f960e1372061bee5e3e987195c
+        with:
+          version: "v0.23.0"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: sccache-regressions-${{ hashFiles('codex-rs/rust-toolchain.toml', 'codex-rs/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            sccache-regressions-${{ hashFiles('codex-rs/rust-toolchain.toml', 'codex-rs/Cargo.lock') }}-
       - uses: actions/cache@v4
         with:
           path: |
@@ -105,6 +115,20 @@ jobs:
       - name: Check changed Rust formatting
         run: |
           rustfmt --edition 2024 --config skip_children=true --check config/src/config_toml.rs config/src/config_toml_tests.rs config/src/types.rs config/src/tui_config_tests.rs core/src/config/mod.rs core/src/session/turn.rs core/src/session/turn_tests.rs core/tests/suite/compact.rs codex-api/src/error.rs codex-api/src/sse/responses_error_parser_tests.rs protocol/src/protocol.rs thread-manager-sample/src/main.rs tui/src/resume_picker.rs tui/src/dynamic_tools.rs tui/src/dynamic_tools_tests.rs tui/src/app/agents_overview.rs tui/src/app/agents_overview_tests.rs
+          rustfmt --edition 2024 --config skip_children=true --check \
+            app-server-protocol/src/protocol/v2/thread.rs \
+            app-server/src/request_processors/thread_processor.rs \
+            app-server/src/request_processors/thread_processor_tests.rs \
+            app-server/tests/suite/v2/thread_resume.rs \
+            config/src/thread_config.rs config/src/thread_config/remote.rs \
+            core/src/client.rs core/src/client_common.rs core/src/client_common_tests.rs \
+            core/tests/responses_headers.rs core/tests/suite/client.rs \
+            core/tests/suite/client_websockets.rs \
+            core/tests/suite/stream_error_allows_next_turn.rs core/tests/suite/stream_no_completed.rs \
+            exec/src/lib.rs exec/src/lib_tests.rs login/src/auth_env_telemetry.rs \
+            model-provider-info/src/lib.rs model-provider-info/src/model_provider_info_tests.rs \
+            model-provider/src/provider_tests.rs \
+            tui/src/app/config_persistence.rs tui/src/app/startup.rs tui/src/app_server_session.rs
       - name: Config and Responses API regressions
         run: cargo test --locked -p codex-config -p codex-api --lib
       - name: Verify generated config schema
@@ -128,3 +152,8 @@ jobs:
       - name: Compiler cache statistics
         if: always()
         run: sccache --show-stats
+      - uses: actions/cache/save@v4
+        if: always() && !cancelled()
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: sccache-regressions-${{ hashFiles('codex-rs/rust-toolchain.toml', 'codex-rs/Cargo.lock') }}-${{ github.sha }}

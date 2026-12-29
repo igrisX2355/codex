@@ -57,6 +57,20 @@ fn provider_resume_checks_latest_compacted_replacement() {
         )
         .is_ok()
     );
+    let mut rolled_back = items.clone();
+    rolled_back.push(RolloutItem::EventMsg(
+        codex_protocol::protocol::EventMsg::ThreadRolledBack(
+            codex_protocol::protocol::ThreadRolledBackEvent { num_turns: 1 },
+        ),
+    ));
+    assert!(
+        super::validate_resume_provider_history(
+            &InitialHistory::Forked(rolled_back),
+            Some("old"),
+            "new"
+        )
+        .is_err()
+    );
     items.push(RolloutItem::ResponseItem(opaque.into()));
     assert!(
         super::validate_resume_provider_history(&InitialHistory::Forked(items), Some("old"), "new")

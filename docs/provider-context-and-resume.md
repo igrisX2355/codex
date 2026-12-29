@@ -53,6 +53,9 @@ app-server API behavior for older clients. TUI navigation, reconnects, side
 conversations, and remote/cloud ownership retain their existing settings policy.
 An invalid local config during resume is an error, not permission to silently
 reuse an old in-memory config.
+Deploy the rebuilt local app-server along with the CLI. An older independently
+running local daemon can ignore a new optional protocol field; an embedded
+server built into the same binary does not have that version mismatch.
 
 Only explicit launch model/effort choices are forwarded as overrides. Resolved
 values from the initial working directory are not pinned over configuration
@@ -79,6 +82,10 @@ replacement is inspected instead of superseded pre-compaction items. No
 encrypted item is deleted to make a provider change appear successful. Matching
 provider IDs retain existing behavior; a provider ID alone cannot detect an
 endpoint's internal upstream/account change.
+Histories with rollback events are checked conservatively across all stored
+items and replacement snapshots, since a rolled-back compaction may not be the
+retained checkpoint. This can reject a provider migration that a full replay
+could prove portable; it never deletes opaque history to force acceptance.
 
 ## Regression checks
 
@@ -105,8 +112,10 @@ saved provider for portable history. Unit fixtures cover encrypted arguments,
 encrypted reasoning/compaction, and compacted replacement histories.
 
 The `test/goal-resume-9router` branch runs the fork regression workflow and the
-Termux Android ARM64 workflow. Both use sccache's GitHub Actions backend with
-incremental compilation disabled and cache Cargo source downloads. The first
+Termux Android ARM64 workflow. Both use sccache's local disk backend, saved and
+restored as separate 4 GiB Actions cache snapshots, with incremental compilation
+disabled and cached Cargo source downloads. This avoids one cache service write
+per compilation; the initial direct-GHA trial reported cache write errors. The first
 run populates the compiler cache; later runs can reuse compatible compilations.
 The only release build is `aarch64-linux-android`; Linux-hosted test executables
 are used for regression validation, not published as additional CLI builds.

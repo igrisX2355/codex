@@ -173,13 +173,26 @@ fn validate_resume_provider_history(
             _ => false,
         }
     }
+    let has_rollback = history.get_rollout_items().iter().any(|item| {
+        matches!(
+            item,
+            RolloutItem::EventMsg {
+                event: EventMsg::ThreadRolledBack(_),
+                ..
+            }
+        )
+    });
     let mut active_items = Vec::new();
     for item in history.get_rollout_items() {
         match item {
             RolloutItem::ResponseItem(item) => active_items.push(&item.item),
             RolloutItem::Compacted(compacted) => {
                 if let Some(replacement) = &compacted.replacement_history {
-                    active_items = replacement.iter().map(|item| &item.item).collect();
+                    if has_rollback {
+                        active_items.extend(replacement.iter().map(|item| &item.item));
+                    } else {
+                        active_items = replacement.iter().map(|item| &item.item).collect();
+                    }
                 }
             }
             _ => {}

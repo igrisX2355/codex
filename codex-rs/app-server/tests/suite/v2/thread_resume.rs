@@ -7437,6 +7437,53 @@ async fn thread_resume_current_config_rejects_active_thread_without_interrupting
     Ok(())
 }
 
+#[tokio::test]
+async fn thread_resume_current_config_rejects_parent_owned_child_before_loading() -> Result<()> {
+    const TIMESTAMP: &str = "2026-08-20T12-00-00";
+    let server = responses::start_mock_server().await;
+    let home = TempDir::new()?;
+    mock_responses_config(&server.uri()).write(home.path())?;
+    let thread_id = create_fake_rollout_with_source(
+        home.path(),
+        TIMESTAMP,
+        "2026-08-20T12:00:00Z",
+        "Saved child task",
+        Some("mock_provider"),
+        None,
+        RolloutSessionSource::SubAgent(SubAgentSource::ThreadSpawn {
+            parent_thread_id: ThreadId::new(),
+            depth: 1,
+            agent_path: None,
+            agent_nickname: None,
+            agent_role: None,
+        }),
+    )?;
+    let path = rollout_path(home.path(), TIMESTAMP, &thread_id);
+    let mut meta = read_session_meta_line(&path).await?;
+    meta.meta.multi_agent_version = Some(MultiAgentVersion::V2);
+    append_rollout_item_to_path(&path, &RolloutItem::SessionMeta(Box::new(meta))).await?;
+    let mut app = TestAppServer::builder()
+        .with_codex_home(home.path())
+        .build_initialized()
+        .await?;
+    let request_id = app
+        .send_thread_resume_request(ThreadResumeParams {
+            thread_id,
+            settings_source: Some(
+                codex_app_server_protocol::ThreadResumeSettingsSource::CurrentConfig,
+            ),
+            ..Default::default()
+        })
+        .await?;
+    let error = timeout(
+        DEFAULT_READ_TIMEOUT,
+        app.read_stream_until_error_message(RequestId::Integer(request_id)),
+    )
+    .await??;
+    assert!(error.error.message.contains("parent-owned"));
+    Ok(())
+}
+
 #[test_case::test_case(false, false; "missing_definition_config_override")]
 #[test_case::test_case(false, true; "missing_definition_typed_override")]
 #[test_case::test_case(true, false; "policy_conflict_config_override")]

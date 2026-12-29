@@ -26,7 +26,10 @@ fn provider_resume_rejects_opaque_history_without_modifying_it() {
         let original = history.clone();
         assert!(super::validate_resume_provider_history(&history, Some("old"), "new").is_err());
         assert!(super::validate_resume_provider_history(&history, Some("old"), "old").is_ok());
-        assert_eq!(history.get_rollout_items(), original.get_rollout_items());
+        assert_eq!(
+            serde_json::to_value(history.get_rollout_items()).unwrap(),
+            serde_json::to_value(original.get_rollout_items()).unwrap()
+        );
     }
 }
 

@@ -3777,6 +3777,11 @@
           "minimum": 0.0,
           "type": "integer"
         },
+        "supports_standalone_tool_outputs": {
+          "default": false,
+          "description": "Accept named standalone function outputs without call IDs. Other providers receive equivalent untrusted user-message context on both Responses transports.",
+          "type": "boolean"
+        },
         "supports_standalone_web_search": {
           "default": false,
           "description": "Whether this provider supports the standalone web-search endpoint.",

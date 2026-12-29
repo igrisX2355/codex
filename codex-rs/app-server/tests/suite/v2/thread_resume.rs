@@ -7340,6 +7340,64 @@ fn create_saved_gateway_rollout(home: &Path) -> Result<String> {
     )
 }
 
+#[tokio::test]
+async fn thread_resume_current_config_can_replace_saved_provider_and_model() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let home = TempDir::new()?;
+    mock_responses_config(&server.uri())
+        .with_model("gpt-5.2-codex")
+        .write(home.path())?;
+    let thread_id = create_saved_gateway_rollout(home.path())?;
+    let mut client = TestAppServer::builder()
+        .with_codex_home(home.path())
+        .build_initialized()
+        .await?;
+    let id = client
+        .send_thread_resume_request(ThreadResumeParams {
+            thread_id,
+            settings_source: Some(
+                codex_app_server_protocol::ThreadResumeSettingsSource::CurrentConfig,
+            ),
+            ..Default::default()
+        })
+        .await?;
+    let resumed: ThreadResumeResponse = client.read_response(id).await?;
+    assert_eq!(resumed.model_provider, "mock_provider");
+    assert_eq!(resumed.model, "gpt-5.2-codex");
+    Ok(())
+}
+
+#[tokio::test]
+async fn thread_resume_current_config_reloads_disk_instead_of_saved_settings() -> Result<()> {
+    let server = create_mock_responses_server_repeating_assistant("Done").await;
+    let home = TempDir::new()?;
+    mock_responses_config(&server.uri())
+        .with_root_config("model_reasoning_effort = 'high'")
+        .write(home.path())?;
+    let RestartedThreadFixture {
+        mut mcp, thread_id, ..
+    } = start_materialized_thread_and_restart(home.path(), "saved history").await?;
+    mock_responses_config(&server.uri())
+        .with_model("gpt-5.2-codex")
+        .with_approval_policy("on-request")
+        .write(home.path())?;
+    let id = mcp
+        .send_thread_resume_request(ThreadResumeParams {
+            thread_id,
+            settings_source: Some(
+                codex_app_server_protocol::ThreadResumeSettingsSource::CurrentConfig,
+            ),
+            ..Default::default()
+        })
+        .await?;
+    let resumed: ThreadResumeResponse = mcp.read_response(id).await?;
+    assert_eq!(resumed.model, "gpt-5.2-codex");
+    assert_eq!(resumed.reasoning_effort, None);
+    assert_eq!(resumed.approval_policy, AskForApproval::OnRequest);
+    assert!(!resumed.thread.turns.is_empty());
+    Ok(())
+}
+
 #[test_case::test_case(false, false; "missing_definition_config_override")]
 #[test_case::test_case(false, true; "missing_definition_typed_override")]
 #[test_case::test_case(true, false; "policy_conflict_config_override")]

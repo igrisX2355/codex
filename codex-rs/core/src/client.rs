@@ -1549,6 +1549,9 @@ impl ModelClient {
                 }
             }
         }
+        if !self.state.provider.info().supports_standalone_tool_outputs {
+            crate::client_common::project_standalone_tool_outputs(&mut input, &request_ids)?;
+        }
         let request = ResponsesApiRequest {
             model: model_info.slug.clone(),
             input,

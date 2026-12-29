@@ -3604,6 +3604,9 @@ fn thread_resume_params_from_config(
             )
         })
         .flatten();
+    let settings_source = (thread_params_mode == ThreadParamsMode::Embedded
+        && matches!(model_settings, ResumeModelSettings::Launch { .. }))
+    .then_some(codex_app_server_protocol::ThreadResumeSettingsSource::CurrentConfig);
     let (model, model_provider, effort) = match model_settings {
         ResumeModelSettings::Launch { model, effort } => (
             model,
@@ -3621,6 +3624,7 @@ fn thread_resume_params_from_config(
     let config_overrides = launch.into_request();
     let mut params = ThreadResumeParams {
         thread_id: thread_id.to_string(),
+        settings_source,
         model,
         model_provider,
         service_tier,
@@ -5239,6 +5243,7 @@ mod tests {
 
         assert_eq!(start.cwd, None);
         assert_eq!(resume.cwd, None);
+        assert_eq!(resume.settings_source, None);
         assert_eq!(fork.cwd, None);
         assert_eq!(start.runtime_workspace_roots, None);
         assert_eq!(resume.runtime_workspace_roots, None);
@@ -5280,6 +5285,35 @@ mod tests {
 
         assert_eq!(resume.cwd, Some(remote_cwd.to_string_lossy().to_string()));
         assert_eq!(resume.runtime_workspace_roots, None);
+    }
+
+    #[tokio::test]
+    async fn local_launch_resume_uses_current_config_but_navigation_preserves_live_settings() {
+        let temp_dir = tempfile::tempdir().expect("tempdir");
+        let config = build_config(&temp_dir).await;
+        for settings in [
+            ResumeModelSettings::Launch {
+                model: Some("new-model".into()),
+                effort: None,
+            },
+            ResumeModelSettings::Navigate,
+            ResumeModelSettings::Reconnect,
+            ResumeModelSettings::PreserveExistingThread,
+            ResumeModelSettings::PreserveSideConversation,
+        ] {
+            let expected = matches!(settings, ResumeModelSettings::Launch { .. })
+                .then_some(codex_app_server_protocol::ThreadResumeSettingsSource::CurrentConfig);
+            let params = thread_resume_params_from_config(
+                LaunchOverrides::for_session(&config, ThreadParamsMode::Embedded),
+                config.clone(),
+                ThreadId::new(),
+                ThreadParamsMode::Embedded,
+                None,
+                settings,
+                crate::resume_permissions::ResumePermissions::CURRENT_CONFIG,
+            );
+            assert_eq!(params.settings_source, expected);
+        }
     }
 
     #[test]

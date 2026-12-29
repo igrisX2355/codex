@@ -41,6 +41,7 @@ use codex_app_server_protocol::ThreadItemsListCursor;
 use codex_app_server_protocol::ThreadItemsListPage;
 use codex_app_server_protocol::ThreadListRows;
 use codex_app_server_protocol::ThreadMetadataListParams;
+use codex_app_server_protocol::ThreadResumeSettingsSource;
 use codex_app_server_protocol::ThreadRevertParams;
 use codex_app_server_protocol::ThreadRevertResponse;
 use codex_app_server_protocol::ThreadRevertedNotification;
@@ -149,6 +150,57 @@ struct ResumeConfigState {
     workspace_roots: Option<Vec<AbsolutePathBuf>>,
     persisted_metadata: Option<ThreadMetadata>,
     persisted_settings: Option<PersistedResumeSettings>,
+}
+
+fn validate_resume_provider_history(
+    history: &InitialHistory,
+    saved_provider: Option<&str>,
+    current_provider: &str,
+) -> Result<(), JSONRPCErrorError> {
+    if saved_provider.is_none_or(|saved| saved == current_provider) {
+        return Ok(());
+    }
+    fn contains_opaque_content(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::Object(fields) => fields.iter().any(|(key, value)| {
+                (key.starts_with("encrypted_")
+                    && !value.is_null()
+                    && value.as_str() != Some("")
+                    && value.as_array().is_none_or(|values| !values.is_empty()))
+                    || contains_opaque_content(value)
+            }),
+            serde_json::Value::Array(values) => values.iter().any(contains_opaque_content),
+            _ => false,
+        }
+    }
+    let mut active_items = Vec::new();
+    for item in history.get_rollout_items() {
+        match item {
+            RolloutItem::ResponseItem(item) => active_items.push(&item.item),
+            RolloutItem::Compacted(compacted) => {
+                if let Some(replacement) = &compacted.replacement_history {
+                    active_items = replacement.iter().map(|item| &item.item).collect();
+                }
+            }
+            _ => {}
+        }
+    }
+    for item in active_items {
+        let encoded = serde_json::to_value(item).map_err(|err| {
+            invalid_request(format!("cannot inspect provider resume history: {err}"))
+        })?;
+        if matches!(item, codex_protocol::models::ResponseItem::Other)
+            || contains_opaque_content(&encoded)
+        {
+            return Err(invalid_request(format!(
+                "cannot change this thread's model provider from `{}` to `{current_provider}`: \
+                 its retained history contains opaque provider-specific content; \
+                 resume with the original provider or use a separately migrated conversation",
+                saved_provider.unwrap_or_default(),
+            )));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -4333,6 +4385,7 @@ impl ThreadRequestProcessor {
         let ThreadResumeParams {
             use_search_mcp,
             thread_id,
+            settings_source,
             history,
             path,
             model,
@@ -4351,6 +4404,7 @@ impl ThreadRequestProcessor {
             exclude_turns,
             initial_turns_page,
         } = params.clone();
+        let use_current_config = settings_source == Some(ThreadResumeSettingsSource::CurrentConfig);
         let include_turns = !exclude_turns;
 
         let prepared_model_context = retry
@@ -4525,7 +4579,7 @@ impl ThreadRequestProcessor {
         let mut runtime_workspace_roots = runtime_workspace_roots
             .map(native_runtime_workspace_roots)
             .transpose()?;
-        if runtime_workspace_roots.is_none() {
+        if !use_current_config && runtime_workspace_roots.is_none() {
             // A retained owned snapshot is authoritative. Only use startup metadata when
             // no such snapshot exists; missing roots do not resurrect an older selection.
             let saved_workspaces: Option<(&Path, Vec<&Path>)> = match history_settings {
@@ -4600,7 +4654,9 @@ impl ThreadRequestProcessor {
         }
         let has_explicit_model_resume_override =
             has_model_resume_override(request_overrides.as_ref(), &typesafe_overrides);
-        let persisted_model_settings = latest_persisted_model_settings(&thread_history);
+        let persisted_model_settings = (!use_current_config)
+            .then(|| latest_persisted_model_settings(&thread_history))
+            .flatten();
         let has_override = |key| {
             request_overrides
                 .as_ref()
@@ -4623,13 +4679,34 @@ impl ThreadRequestProcessor {
                 persisted_settings.as_ref(),
                 &mut request_overrides,
                 &mut typesafe_overrides,
+                use_current_config,
             )
             .await;
 
-        let clear_reasoning_effort = !has_explicit_model_resume_override
+        let clear_reasoning_effort = !use_current_config
+            && !has_explicit_model_resume_override
             && persisted_metadata
                 .as_ref()
                 .is_some_and(|metadata| metadata.reasoning_effort.is_none());
+        let saved_provider = resume_source_thread
+            .as_ref()
+            .map(|thread| thread.model_provider.as_str())
+            .filter(|provider| !provider.is_empty())
+            .or_else(|| {
+                persisted_metadata
+                    .as_ref()
+                    .map(|metadata| metadata.model_provider.as_str())
+            })
+            .or_else(|| {
+                thread_history
+                    .get_rollout_items()
+                    .iter()
+                    .find_map(|item| match item {
+                        RolloutItem::SessionMeta(meta) => meta.meta.model_provider.as_deref(),
+                        _ => None,
+                    })
+            })
+            .map(str::to_owned);
         let config_state = ResumeConfigState {
             history_cwd: history_cwd.clone(),
             workspace_roots: typesafe_overrides.workspace_roots.clone(),
@@ -4645,27 +4722,11 @@ impl ThreadRequestProcessor {
                 let config = self
                     .config_manager
                     .load_for_resume(
-                        resume_source_thread
-                            .as_ref()
-                            .map(|thread| thread.model_provider.as_str())
-                            .filter(|provider| !provider.is_empty())
-                            .or_else(|| {
-                                config_state
-                                    .persisted_metadata
-                                    .as_ref()
-                                    .map(|metadata| metadata.model_provider.as_str())
-                            })
-                            .or_else(|| match &thread_history {
-                                InitialHistory::Resumed(resumed) => {
-                                    resumed.history.iter().find_map(|item| match item {
-                                        RolloutItem::SessionMeta(meta) => {
-                                            meta.meta.model_provider.as_deref()
-                                        }
-                                        _ => None,
-                                    })
-                                }
-                                _ => None,
-                            }),
+                        if use_current_config {
+                            None
+                        } else {
+                            saved_provider.as_deref()
+                        },
                         request_overrides,
                         typesafe_overrides,
                         history_cwd,
@@ -4687,6 +4748,13 @@ impl ThreadRequestProcessor {
                 return Ok(ControlFlow::Continue(()));
             }
         };
+        if use_current_config {
+            validate_resume_provider_history(
+                &thread_history,
+                saved_provider.as_deref(),
+                &config.model_provider_id,
+            )?;
+        }
         if clear_reasoning_effort {
             config.model_reasoning_effort = None;
         }
@@ -4966,11 +5034,12 @@ impl ThreadRequestProcessor {
         persisted_settings: Option<&PersistedResumeSettings>,
         request_overrides: &mut Option<HashMap<String, serde_json::Value>>,
         typesafe_overrides: &mut ConfigOverrides,
+        use_current_config: bool,
     ) -> Option<ThreadMetadata> {
         let InitialHistory::Resumed(resumed_history) = thread_history else {
             return None;
         };
-        if let Some(persisted_settings) = persisted_settings {
+        if !use_current_config && let Some(persisted_settings) = persisted_settings {
             if typesafe_overrides.approval_policy.is_none() {
                 typesafe_overrides.approval_policy = Some(persisted_settings.approval_policy);
             }
@@ -4993,7 +5062,13 @@ impl ThreadRequestProcessor {
             .await
             .ok()
             .flatten()?;
-        merge_persisted_resume_metadata(request_overrides, typesafe_overrides, &persisted_metadata);
+        if !use_current_config {
+            merge_persisted_resume_metadata(
+                request_overrides,
+                typesafe_overrides,
+                &persisted_metadata,
+            );
+        }
         Some(persisted_metadata)
     }
 
@@ -5098,7 +5173,12 @@ impl ThreadRequestProcessor {
                 &config_snapshot,
                 selected_service_tier.as_deref(),
             )?;
-            if !mismatch_details.is_empty() {
+            let use_current_config =
+                params.settings_source == Some(ThreadResumeSettingsSource::CurrentConfig);
+            if use_current_config && permit.is_shared() {
+                return Ok(RunningThreadResumeResult::NeedsExclusive);
+            }
+            if use_current_config || !mismatch_details.is_empty() {
                 let has_subscribers = !self
                     .thread_state_manager
                     .subscribed_connection_ids(existing_thread_id)
@@ -5143,6 +5223,11 @@ impl ThreadRequestProcessor {
 
                 // Preserve rejoin semantics when another client can still observe
                 // the loaded thread or shutdown did not complete.
+                if use_current_config {
+                    return Err(invalid_request(
+                        "cannot apply current configuration to an active, shared, or parent-owned thread; wait for an exclusive idle root thread, or resume the parent of a subagent",
+                    ));
+                }
                 tracing::warn!(
                     "thread/resume overrides ignored for loaded thread {}: {}",
                     existing_thread_id,

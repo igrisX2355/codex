@@ -35,6 +35,7 @@ pub(super) fn resume_model_settings_for_overrides(
     config: &Config,
     harness_overrides: &ConfigOverrides,
     launch: Option<&crate::app_server_session::StartupLaunchChoices>,
+    use_current_config: bool,
 ) -> crate::app_server_session::ResumeModelSettings {
     if let Some(launch) = launch.filter(|choices| choices.accepted_model_migration) {
         return crate::app_server_session::ResumeModelSettings::Launch {
@@ -46,9 +47,21 @@ pub(super) fn resume_model_settings_for_overrides(
     let model = harness_overrides
         .model
         .clone()
-        .or_else(|| selected("model")?.as_str().map(str::to_owned));
-    let effort = selected("model_reasoning_effort").map(|value| serde_json::json!(value));
-    if model.is_some()
+        .or_else(|| selected("model")?.as_str().map(str::to_owned))
+        .or_else(|| use_current_config.then(|| config.model.clone()).flatten());
+    let effort = selected("model_reasoning_effort")
+        .map(|value| serde_json::json!(value))
+        .or_else(|| {
+            use_current_config
+                .then(|| {
+                    config
+                        .model_reasoning_effort
+                        .map(|effort| serde_json::json!(effort))
+                })
+                .flatten()
+        });
+    if use_current_config
+        || model.is_some()
         || effort.is_some()
         || harness_overrides.model_provider.is_some()
         || selected("model_provider").is_some()
@@ -568,7 +581,9 @@ impl App {
                 Ok((config, local_settings))
             }
             Err(err) => {
-                if crate::session_resume::cwds_differ(fallback.0.cwd.as_path(), &resume_cwd) {
+                if !target.uses_remote_workspace()
+                    || crate::session_resume::cwds_differ(fallback.0.cwd.as_path(), &resume_cwd)
+                {
                     Err(err)
                 } else {
                     let resume_cwd_display = resume_cwd.display().to_string();
@@ -1206,7 +1221,12 @@ impl App {
         &self,
         config: &Config,
     ) -> crate::app_server_session::ResumeModelSettings {
-        resume_model_settings_for_overrides(config, &self.harness_overrides, /*launch*/ None)
+        resume_model_settings_for_overrides(
+            config,
+            &self.harness_overrides,
+            /*launch*/ None,
+            false,
+        )
     }
 
     pub(super) fn sync_tui_theme_selection(&mut self, name: String) {
@@ -1788,6 +1808,7 @@ mod tests {
                 &app.config,
                 &app.harness_overrides,
                 Some(&launch),
+                false,
             ),
             app.resume_model_settings(&app.config),
         ] {
@@ -1803,6 +1824,54 @@ mod tests {
             crate::app_server_session::ResumeModelSettings::Launch {
                 model: None,
                 effort: None
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn resume_model_settings_use_current_config_and_explicit_launch_choices() {
+        let mut app = make_test_app().await;
+        let current_settings = |app: &App| {
+            super::resume_model_settings_for_overrides(
+                &app.config,
+                &app.harness_overrides,
+                None,
+                true,
+            )
+        };
+        app.config.model = Some("configured-model".into());
+        app.config.model_reasoning_effort = Some(ReasoningEffortConfig::High);
+        assert_eq!(
+            current_settings(&app),
+            crate::app_server_session::ResumeModelSettings::Launch {
+                model: Some("configured-model".into()),
+                effort: Some(serde_json::json!("high")),
+            }
+        );
+        app.config.model = None;
+        app.config.model_reasoning_effort = None;
+        assert_eq!(
+            current_settings(&app),
+            crate::app_server_session::ResumeModelSettings::Launch {
+                model: None,
+                effort: None,
+            }
+        );
+        assert_eq!(
+            super::resume_model_settings_for_overrides(
+                &app.config,
+                &app.harness_overrides,
+                None,
+                false,
+            ),
+            crate::app_server_session::ResumeModelSettings::RestoreFromThread
+        );
+        app.harness_overrides.model = Some("flag-model".into());
+        assert_eq!(
+            current_settings(&app),
+            crate::app_server_session::ResumeModelSettings::Launch {
+                model: Some("flag-model".into()),
+                effort: None,
             }
         );
     }
@@ -2168,8 +2237,7 @@ theme = "dracula"
     }
 
     #[tokio::test]
-    async fn rebuild_config_for_resume_or_fallback_uses_current_config_on_same_cwd_error()
-    -> Result<()> {
+    async fn rebuild_config_for_resume_or_fallback_rejects_invalid_local_config() -> Result<()> {
         let mut app = make_test_app().await;
         app.sync_tui_theme_selection("dracula".to_string());
         let codex_home = tempdir()?;
@@ -2183,9 +2251,9 @@ theme = "dracula"
                 (&app.config, &app.local_settings),
                 &app.app_server_target,
             )
-            .await?;
+            .await;
 
-        assert_eq!(resume_config, (current_config, app.local_settings.clone()));
+        assert!(resume_config.is_err());
         Ok(())
     }
 

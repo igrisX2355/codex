@@ -2,12 +2,13 @@ name: Fork session regression tests
 
 on:
   push:
-    branches: [termux-build]
+    branches: [termux-build, test/goal-resume-9router]
     paths:
       - 'codex-rs/**'
       - '.github/workflows/fork-session-checks.yml'
       - '.github/actions/**'
       - 'third_party/v8/**'
+      - 'sdk/python/**'
   workflow_dispatch:
 
 permissions:
@@ -27,6 +28,8 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
       PROTOC: /usr/bin/protoc
       RUST_MIN_STACK: "8388608"
     defaults:
@@ -38,6 +41,14 @@ jobs:
         with:
           toolchain: "1.99.1"
           components: rustfmt
+      - uses: mozilla-actions/sccache-action@fd02668681acd5f960e1372061bee5e3e987195c
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-sources-${{ runner.os }}-${{ hashFiles('codex-rs/Cargo.lock') }}
       - name: Install test dependencies
         run: |
           sudo apt-get update
@@ -45,6 +56,34 @@ jobs:
       - uses: ./.github/actions/setup-rusty-v8
         with:
           target: x86_64-unknown-linux-gnu
+      - name: Regenerate app-server contract artifacts
+        run: |
+          for experimental in 0 1; do
+            CODEX_APP_SERVER_SCHEMA_ROOT="$PWD/app-server-protocol/schema" \
+            CODEX_APP_SERVER_SCHEMA_EXPERIMENTAL="$experimental" \
+            cargo test --locked -p codex-app-server-protocol --lib schema_fixtures_tests::write_schema_fixtures_from_env -- --exact --ignored
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-server-schema
+          path: codex-rs/app-server-protocol/schema
+          if-no-files-found: error
+      - name: Verify app-server contract fixtures and resume policy
+        run: cargo test --locked -p codex-app-server-protocol --lib
+      - name: Goal context and provider capability unit tests
+        run: |
+          cargo test --locked -p codex-model-provider-info --lib
+          cargo test --locked -p codex-core --lib standalone_context_projection
+      - name: HTTP and WebSocket goal context regressions
+        run: cargo test --locked -p codex-core --test all standalone_goal_context_respects_provider_capability_on_both_transports
+      - name: Fresh-config resume and provider safety regressions
+        run: |
+          cargo test --locked -p codex-app-server --lib provider_resume
+          cargo test --locked -p codex-app-server --test all thread_resume_current_config
+          cargo test --locked -p codex-tui --lib resume_model_settings
+          cargo test --locked -p codex-tui --lib local_launch_resume_uses_current_config
+          cargo test --locked -p codex-tui --lib rebuild_config_for_resume_or_fallback
+          cargo test --locked -p codex-exec --lib thread_resume_params
       - name: Check changed Rust formatting
         run: |
           rustfmt --edition 2024 --config skip_children=true --check config/src/config_toml.rs config/src/config_toml_tests.rs config/src/types.rs config/src/tui_config_tests.rs core/src/config/mod.rs core/src/session/turn.rs core/src/session/turn_tests.rs core/tests/suite/compact.rs codex-api/src/error.rs codex-api/src/sse/responses_error_parser_tests.rs protocol/src/protocol.rs thread-manager-sample/src/main.rs tui/src/resume_picker.rs tui/src/dynamic_tools.rs tui/src/dynamic_tools_tests.rs tui/src/app/agents_overview.rs tui/src/app/agents_overview_tests.rs
@@ -66,3 +105,6 @@ jobs:
           cargo test --locked -p codex-tui --lib dynamic_tools
       - name: Goal autopilot regressions
         run: cargo test --locked -p codex-goal-extension --test autopilot_intent
+      - name: Compiler cache statistics
+        if: always()
+        run: sccache --show-stats

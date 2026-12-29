@@ -239,6 +239,10 @@ pub struct ModelProviderInfo {
     /// Whether this provider supports the standalone web-search endpoint.
     #[serde(default)]
     pub supports_standalone_web_search: bool,
+    /// Accept named standalone function outputs without call IDs. Other providers receive
+    /// equivalent untrusted user-message context on both Responses transports.
+    #[serde(default)]
+    pub supports_standalone_tool_outputs: bool,
     /// Runtime-only opt-in for internal metadata, independent of the destination check.
     /// This cannot be loaded from or written to serialized provider configuration.
     #[serde(skip)]
@@ -625,6 +629,7 @@ other non-default provider fields are not supported"
             requires_openai_auth: true,
             supports_websockets: true,
             supports_standalone_web_search: true,
+            supports_standalone_tool_outputs: true,
             capabilities: None,
             project_id: None,
             location: None,
@@ -669,6 +674,7 @@ other non-default provider fields are not supported"
             requires_openai_auth: false,
             supports_websockets: false,
             supports_standalone_web_search: false,
+            supports_standalone_tool_outputs: false,
             capabilities: None,
             project_id: None,
             location: None,
@@ -710,6 +716,7 @@ other non-default provider fields are not supported"
             requires_openai_auth: false,
             supports_websockets: false,
             supports_standalone_web_search: false,
+            supports_standalone_tool_outputs: false,
             project_id: None,
             location: None,
             credential_file: None,
@@ -967,6 +974,7 @@ pub fn create_oss_provider_with_base_url(base_url: &str, wire_api: WireApi) -> M
         requires_openai_auth: false,
         supports_websockets: false,
         supports_standalone_web_search: false,
+        supports_standalone_tool_outputs: false,
         capabilities: None,
         project_id: None,
         location: None,

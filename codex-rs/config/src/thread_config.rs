@@ -317,6 +317,7 @@ mod tests {
             requires_openai_auth: false,
             supports_websockets: true,
             supports_standalone_web_search: true,
+            supports_standalone_tool_outputs: false,
             capabilities: None,
             project_id: None,
             location: None,

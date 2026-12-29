@@ -18,6 +18,17 @@ GENERATED_TARGETS = [
 ]
 
 
+def test_resume_settings_source_is_optional_and_round_trips():
+    from openai_codex.generated.v2_all import ThreadResumeParams, ThreadResumeSettingsSource
+
+    assert ThreadResumeParams(threadId="thread-1").settings_source is None
+    for source in ThreadResumeSettingsSource:
+        params = ThreadResumeParams(threadId="thread-1", settingsSource=source.value)
+        encoded = params.model_dump(mode="json", by_alias=True, exclude_none=True)
+        assert encoded["settingsSource"] == source.value
+        assert ThreadResumeParams.model_validate(encoded) == params
+
+
 def _snapshot_target(root: Path, rel_path: Path) -> dict[str, bytes] | bytes | None:
     """Capture one generated artifact so regeneration drift is easy to compare."""
     target = root / rel_path

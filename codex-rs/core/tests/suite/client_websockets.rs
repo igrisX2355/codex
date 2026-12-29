@@ -2942,6 +2942,60 @@ fn websocket_provider(server: &WebSocketTestServer) -> ModelProviderInfo {
     websocket_provider_with_connect_timeout(server, /*websocket_connect_timeout_ms*/ None)
 }
 
+#[test_case::test_case(false, false; "http_compatible")]
+#[test_case::test_case(false, true; "http_native")]
+#[test_case::test_case(true, false; "websocket_compatible")]
+#[test_case::test_case(true, true; "websocket_native")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn standalone_goal_context_respects_provider_capability_on_both_transports(
+    use_websocket: bool,
+    native_outputs: bool,
+) {
+    skip_if_no_network!();
+    let server = start_websocket_server(vec![vec![vec![ev_completed("resp-1")]]]).await;
+    let http_server = wiremock::MockServer::start().await;
+    let http_mock = core_test_support::responses::mount_sse_once(
+        &http_server,
+        core_test_support::responses::sse(vec![ev_completed("resp-1")]),
+    )
+    .await;
+    let mut provider = websocket_provider(&server);
+    provider.supports_standalone_tool_outputs = native_outputs;
+    if !use_websocket {
+        provider.supports_websockets = false;
+        provider.base_url = Some(format!("{}/v1", http_server.uri()));
+    }
+    let harness = websocket_harness_with_provider_options(provider, false, false, &[]).await;
+    let input: Vec<ResponseItem> = serde_json::from_value(json!([
+        {"type": "function_call_output", "name": "goal_objective", "namespace": "agent", "output": "  retained goal\n"},
+        {"type": "function_call", "name": "tool", "call_id": "call_real", "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "call_real", "output": "tool result"}
+    ])).unwrap();
+    let prompt = prompt_with_input(input.clone());
+    let mut session = harness.client.new_session();
+    stream_until_complete(&mut session, &harness, &prompt).await;
+    let body = if use_websocket {
+        server.single_connection()[0].body_json()
+    } else {
+        http_mock.single_request().body_json()
+    };
+    assert_eq!(body["input"][1]["call_id"], "call_real");
+    assert_eq!(body["input"][2]["call_id"], "call_real");
+    if native_outputs {
+        assert_eq!(body["input"][0]["type"], "function_call_output");
+        assert!(body["input"][0].get("call_id").is_none());
+        assert_eq!(body["input"][0]["output"], "  retained goal\n");
+    } else {
+        assert_eq!(body["input"][0]["type"], "message");
+        assert_eq!(body["input"][0]["role"], "user");
+        let text = body["input"][0]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("goal_objective"));
+        assert!(text.contains("  retained goal\\n"));
+    }
+    assert_eq!(prompt.input, input);
+    server.shutdown().await;
+}
+
 fn websocket_provider_with_connect_timeout(
     server: &WebSocketTestServer,
     websocket_connect_timeout_ms: Option<u64>,
@@ -2968,6 +3022,7 @@ fn websocket_provider_with_connect_timeout(
         requires_openai_auth: false,
         supports_websockets: true,
         supports_standalone_web_search: false,
+        supports_standalone_tool_outputs: false,
         capabilities: None,
         project_id: None,
         location: None,

@@ -6904,6 +6904,11 @@ class ThreadRealtimeVoiceTranscript(BaseModel):
     text: str
 
 
+class ThreadResumeSettingsSource(Enum):
+    saved = "saved"
+    currentConfig = "currentConfig"
+
+
 class ThreadResumeParams(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -6939,6 +6944,13 @@ class ThreadResumeParams(BaseModel):
     ] = None
     sandbox: SandboxMode | None = None
     service_tier: Annotated[str | None, Field(alias="serviceTier")] = None
+    settings_source: Annotated[
+        ThreadResumeSettingsSource | None,
+        Field(
+            alias="settingsSource",
+            description="Omission preserves saved-setting resume behavior. Local CLI launches use currentConfig.",
+        ),
+    ] = None
     thread_id: Annotated[str, Field(alias="threadId")]
 
 

@@ -80,6 +80,7 @@ mod tests {
             requires_openai_auth: false,
             supports_websockets: false,
             supports_standalone_web_search: false,
+            supports_standalone_tool_outputs: false,
             capabilities: None,
             project_id: None,
             location: None,

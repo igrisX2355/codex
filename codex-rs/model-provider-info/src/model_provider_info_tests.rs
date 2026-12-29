@@ -6,6 +6,27 @@ use std::num::NonZeroU64;
 use tempfile::tempdir;
 
 #[test]
+fn standalone_tool_output_capability_is_explicit_for_custom_providers() {
+    let custom: ModelProviderInfo =
+        toml::from_str("name = 'Compatible'\nsupports_standalone_tool_outputs = true").unwrap();
+    assert!(
+        toml::to_string(&custom)
+            .unwrap()
+            .contains("supports_standalone_tool_outputs = true")
+    );
+    assert!(
+        toml::to_string(&ModelProviderInfo::default())
+            .unwrap()
+            .contains("supports_standalone_tool_outputs = false")
+    );
+    assert!(
+        toml::to_string(&ModelProviderInfo::create_openai_provider(None))
+            .unwrap()
+            .contains("supports_standalone_tool_outputs = true")
+    );
+}
+
+#[test]
 fn runtime_internal_metadata_opt_in_is_not_serialized_or_configurable() {
     let trusted = ModelProviderInfo {
         include_internal_metadata: true,
@@ -110,6 +131,7 @@ base_url = "http://localhost:11434/v1"
         requires_openai_auth: false,
         supports_websockets: false,
         supports_standalone_web_search: false,
+        supports_standalone_tool_outputs: false,
         capabilities: None,
         project_id: None,
         location: None,
@@ -153,6 +175,7 @@ query_params = { api-version = "2025-04-01-preview" }
         requires_openai_auth: false,
         supports_websockets: false,
         supports_standalone_web_search: false,
+        supports_standalone_tool_outputs: false,
         capabilities: None,
         project_id: None,
         location: None,
@@ -200,6 +223,7 @@ supports_standalone_web_search = true
         requires_openai_auth: false,
         supports_websockets: false,
         supports_standalone_web_search: true,
+        supports_standalone_tool_outputs: false,
         capabilities: None,
         project_id: None,
         location: None,
@@ -396,6 +420,7 @@ fn test_create_amazon_bedrock_provider() {
             requires_openai_auth: false,
             supports_websockets: false,
             supports_standalone_web_search: false,
+            supports_standalone_tool_outputs: false,
             capabilities: None,
             project_id: None,
             location: None,

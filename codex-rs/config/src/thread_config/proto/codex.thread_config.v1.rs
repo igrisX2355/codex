@@ -89,6 +89,8 @@ pub struct ModelProvider {
     pub capabilities: ::core::option::Option<ModelProviderCapabilities>,
     #[prost(string, optional, tag = "24")]
     pub usage_url: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, tag = "25")]
+    pub supports_standalone_tool_outputs: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ModelProviderCapabilities {

@@ -394,6 +394,16 @@ pub struct ThreadSettingsUpdatedNotification {
     pub thread_settings: ThreadSettings,
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", export_to = "v2/")]
+pub enum ThreadResumeSettingsSource {
+    /// Restore saved settings, subject to explicit request overrides.
+    Saved,
+    /// Reload current configuration without restoring saved execution settings.
+    CurrentConfig,
+}
+
 #[derive(
     Serialize, Deserialize, Debug, Default, Clone, PartialEq, JsonSchema, TS, ExperimentalApi,
 )]
@@ -422,6 +432,10 @@ pub struct ThreadResumeParams {
     #[ts(optional = nullable)]
     pub use_search_mcp: Option<bool>,
     pub thread_id: String,
+    /// Omission preserves saved-setting resume behavior. Local CLI launches use currentConfig.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub settings_source: Option<ThreadResumeSettingsSource>,
 
     /// [UNSTABLE] FOR CODEX CLOUD - DO NOT USE.
     /// If specified, the thread will be resumed with the provided history
@@ -2595,4 +2609,40 @@ pub struct ThreadQueueChangedNotification {
 pub struct ContextCompactedNotification {
     pub thread_id: String,
     pub turn_id: String,
+}
+
+#[cfg(test)]
+mod resume_settings_tests {
+    use super::ThreadResumeParams;
+    use super::ThreadResumeSettingsSource;
+
+    #[test]
+    fn settings_source_is_optional_and_round_trips() {
+        let legacy: ThreadResumeParams = serde_json::from_value(serde_json::json!({
+            "threadId": "thread-1"
+        }))
+        .unwrap();
+        assert_eq!(legacy.settings_source, None);
+        assert!(
+            serde_json::to_value(&legacy)
+                .unwrap()
+                .get("settingsSource")
+                .is_none()
+        );
+        for (source, expected) in [
+            (ThreadResumeSettingsSource::Saved, "saved"),
+            (ThreadResumeSettingsSource::CurrentConfig, "currentConfig"),
+        ] {
+            let params = ThreadResumeParams {
+                settings_source: Some(source),
+                ..legacy.clone()
+            };
+            let encoded = serde_json::to_value(&params).unwrap();
+            assert_eq!(encoded["settingsSource"], expected);
+            assert_eq!(
+                serde_json::from_value::<ThreadResumeParams>(encoded).unwrap(),
+                params
+            );
+        }
+    }
 }

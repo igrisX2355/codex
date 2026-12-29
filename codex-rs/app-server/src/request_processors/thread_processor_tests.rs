@@ -10,6 +10,60 @@ impl super::ThreadRequestProcessor {
     }
 }
 
+#[test]
+fn provider_resume_rejects_opaque_history_without_modifying_it() {
+    use codex_protocol::models::ResponseItem;
+    use codex_rollout::InitialHistory;
+    use codex_rollout::RolloutItem;
+
+    for item in [
+        serde_json::json!({"type": "compaction", "encrypted_content": "opaque"}),
+        serde_json::json!({"type": "reasoning", "summary": [], "encrypted_content": "opaque"}),
+        serde_json::json!({"type": "function_call", "call_id": "call_real", "name": "tool", "arguments": "{}", "encrypted_function_args": ["opaque"]}),
+    ] {
+        let item: ResponseItem = serde_json::from_value(item).unwrap();
+        let history = InitialHistory::Forked(vec![RolloutItem::ResponseItem(item.into())]);
+        let original = history.clone();
+        assert!(super::validate_resume_provider_history(&history, Some("old"), "new").is_err());
+        assert!(super::validate_resume_provider_history(&history, Some("old"), "old").is_ok());
+        assert_eq!(history.get_rollout_items(), original.get_rollout_items());
+    }
+}
+
+#[test]
+fn provider_resume_checks_latest_compacted_replacement() {
+    use codex_protocol::models::ResponseItem;
+    use codex_rollout::InitialHistory;
+    use codex_rollout::RolloutItem;
+
+    let opaque: ResponseItem = serde_json::from_value(serde_json::json!({
+        "type": "compaction", "encrypted_content": "opaque"
+    }))
+    .unwrap();
+    let replacement = serde_json::from_value(serde_json::json!({
+        "message": "compacted", "replacement_history": [{
+            "type": "message", "role": "user", "content": [{"type": "input_text", "text": "retained summary"}]
+        }]
+    })).unwrap();
+    let mut items = vec![
+        RolloutItem::ResponseItem(opaque.clone().into()),
+        RolloutItem::Compacted(Box::new(replacement)),
+    ];
+    assert!(
+        super::validate_resume_provider_history(
+            &InitialHistory::Forked(items.clone()),
+            Some("old"),
+            "new"
+        )
+        .is_ok()
+    );
+    items.push(RolloutItem::ResponseItem(opaque.into()));
+    assert!(
+        super::validate_resume_provider_history(&InitialHistory::Forked(items), Some("old"), "new")
+            .is_err()
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn thread_cwd_rejects_invalid_utf8() {
@@ -917,6 +971,7 @@ mod thread_processor_behavior_tests {
             requires_openai_auth: false,
             supports_websockets: true,
             supports_standalone_web_search: false,
+            supports_standalone_tool_outputs: false,
             capabilities: None,
             project_id: None,
             location: None,
@@ -973,6 +1028,7 @@ mod thread_processor_behavior_tests {
         let request = ThreadResumeParams {
             use_search_mcp: None,
             thread_id: "thread-1".to_string(),
+            settings_source: None,
             history: None,
             path: None,
             model: None,

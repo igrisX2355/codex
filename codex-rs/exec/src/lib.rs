@@ -2045,6 +2045,7 @@ fn thread_resume_params_from_config(
     } = inherited_thread_permissions(config, overrides)?;
     Ok(ThreadResumeParams {
         thread_id,
+        settings_source: Some(codex_app_server_protocol::ThreadResumeSettingsSource::CurrentConfig),
         model: overrides.model.clone(),
         model_provider: overrides.model_provider.clone(),
         cwd: (overrides.cwd.is_some() || runtime_workspace_roots.is_some())

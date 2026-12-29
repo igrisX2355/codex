@@ -667,6 +667,10 @@ async fn thread_resume_params_only_include_explicit_approval_overrides() {
 
     assert_eq!(params_without_override.approval_policy, None);
     assert_eq!(
+        params_without_override.settings_source,
+        Some(codex_app_server_protocol::ThreadResumeSettingsSource::CurrentConfig)
+    );
+    assert_eq!(
         params_with_override.approval_policy,
         Some(codex_app_server_protocol::AskForApproval::Never)
     );

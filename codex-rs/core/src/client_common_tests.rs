@@ -13,6 +13,95 @@ use std::sync::Arc;
 
 use super::*;
 
+#[test]
+fn standalone_context_projection_preserves_history_text_and_tool_pairs() {
+    let mut standalone = serde_json::from_value::<ResponseItem>(serde_json::json!({
+        "type": "function_call_output",
+        "id": "fco_goal",
+        "name": "goal_objective",
+        "namespace": "agent",
+        "output": "\n exact objective \t\n"
+    }))
+    .unwrap();
+    if let ResponseItem::FunctionCallOutput { output, .. } = &mut standalone {
+        output.success = Some(false);
+    }
+    let paired = serde_json::from_value::<ResponseItem>(serde_json::json!({
+        "type": "function_call_output",
+        "call_id": "call_from_model",
+        "output": "completed"
+    }))
+    .unwrap();
+    let original = vec![standalone, paired.clone()];
+    let ids = codex_thread_context_ids::ThreadContextIds::for_thread()
+        .request_ids(codex_protocol::ThreadId::new());
+    let mut projected = original.clone();
+    project_standalone_tool_outputs(&mut projected, &ids).unwrap();
+    assert_eq!(projected[1], paired);
+    let ResponseItem::Message {
+        role, content, id, ..
+    } = &projected[0]
+    else {
+        panic!("standalone context should be projected as a message");
+    };
+    assert_eq!(role, "user");
+    assert!(id.as_ref().unwrap().to_string().starts_with("msg_"));
+    let ContentItem::InputText { text } = &content[0] else {
+        panic!("context should retain its text");
+    };
+    let encoded = text
+        .split("<external_tool_context>\n")
+        .nth(1)
+        .unwrap()
+        .strip_suffix("\n</external_tool_context>")
+        .unwrap();
+    let decoded: serde_json::Value = serde_json::from_str(encoded).unwrap();
+    assert_eq!(decoded["output"], "\n exact objective \t\n");
+    assert_eq!(decoded["namespace"], "agent");
+    assert_eq!(decoded["name"], "goal_objective");
+    assert_eq!(decoded["success"], false);
+    let mut replay = original.clone();
+    project_standalone_tool_outputs(&mut replay, &ids).unwrap();
+    assert_eq!(replay, projected);
+    project_standalone_tool_outputs(&mut replay, &ids).unwrap();
+    assert_eq!(replay, projected);
+    assert!(matches!(
+        original[0],
+        ResponseItem::FunctionCallOutput { call_id: None, .. }
+    ));
+}
+
+#[test]
+fn standalone_context_projection_rejects_media_without_dropping_it() {
+    let original = serde_json::from_value::<ResponseItem>(serde_json::json!({
+        "type": "function_call_output",
+        "name": "ambient_image",
+        "output": [{"type": "input_text", "text": "keep this structure"}]
+    }))
+    .unwrap();
+    let mut input = vec![original.clone()];
+    let ids = codex_thread_context_ids::ThreadContextIds::for_thread()
+        .request_ids(codex_protocol::ThreadId::new());
+    assert!(project_standalone_tool_outputs(&mut input, &ids).is_err());
+    assert_eq!(input, vec![original]);
+}
+
+#[test]
+fn standalone_context_projection_distinguishes_repeated_context_and_preserves_prefix_ids() {
+    let context: ResponseItem = serde_json::from_value(serde_json::json!({
+        "type": "function_call_output", "name": "goal_objective", "output": "same objective"
+    }))
+    .unwrap();
+    let ids = codex_thread_context_ids::ThreadContextIds::for_thread()
+        .request_ids(codex_protocol::ThreadId::new());
+    let mut prefix = vec![context.clone()];
+    project_standalone_tool_outputs(&mut prefix, &ids).unwrap();
+    let mut extended = vec![context.clone(), context];
+    project_standalone_tool_outputs(&mut extended, &ids).unwrap();
+    assert_eq!(prefix[0], extended[0]);
+    assert_ne!(extended[0].id(), extended[1].id());
+}
+
 fn empty_tools() -> Arc<RawValue> {
     Arc::from(RawValue::from_string("[]".to_string()).expect("valid tool JSON"))
 }

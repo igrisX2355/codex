@@ -1031,6 +1031,7 @@ impl App {
                     &config,
                     &harness_overrides,
                     Some(&launch_choices),
+                    !app_server_target.uses_remote_workspace(),
                 );
                 let additions = &harness_overrides.additional_writable_roots;
                 // Resume can dispatch queued work or unarchive the thread before we see its reply.

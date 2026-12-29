@@ -197,6 +197,7 @@ fn model_provider_from_proto(
         requires_openai_auth: provider.requires_openai_auth,
         supports_websockets: provider.supports_websockets,
         supports_standalone_web_search: provider.supports_standalone_web_search,
+        supports_standalone_tool_outputs: provider.supports_standalone_tool_outputs,
         capabilities: provider
             .capabilities
             .map(|capabilities| ModelProviderCapabilities {
@@ -240,6 +241,7 @@ fn model_provider_to_proto(
         requires_openai_auth,
         supports_websockets,
         supports_standalone_web_search,
+        supports_standalone_tool_outputs,
         include_internal_metadata: _,
         credential_file,
         capabilities,
@@ -270,6 +272,7 @@ fn model_provider_to_proto(
         requires_openai_auth,
         supports_websockets,
         supports_standalone_web_search,
+        supports_standalone_tool_outputs,
         project_id,
         location,
     }
@@ -468,6 +471,7 @@ mod tests {
     #[test]
     fn model_provider_proto_roundtrips_through_domain_type() {
         let mut expected = expected_provider();
+        expected.supports_standalone_tool_outputs = true;
         expected.project_id = Some("vertex-project".to_string());
         expected.location = Some("us-central1".to_string());
         expected.credential_file = Some(workspace_dir().join("adc.json").into_path_buf());
@@ -498,6 +502,7 @@ mod tests {
     fn model_provider_proto_defaults_missing_fields() {
         let expected = ModelProviderInfo {
             supports_standalone_web_search: false,
+            supports_standalone_tool_outputs: false,
             usage_url: None,
             ..expected_provider()
         };
@@ -564,6 +569,7 @@ mod tests {
                             requires_openai_auth: false,
                             supports_websockets: true,
                             supports_standalone_web_search: true,
+                            supports_standalone_tool_outputs: false,
                             project_id: None,
                             location: None,
                         }],
@@ -629,6 +635,7 @@ mod tests {
             requires_openai_auth: false,
             supports_websockets: true,
             supports_standalone_web_search: true,
+            supports_standalone_tool_outputs: false,
             gateway_oauth: None,
             aws: None,
             capabilities: Some(ModelProviderCapabilities {

@@ -2,7 +2,7 @@ name: Termux Android ARM64
 
 on:
   push:
-    branches: [termux-build]
+    branches: [termux-build, test/goal-resume-9router]
     paths:
       - 'codex-rs/**'
       - '.github/workflows/termux-android.yml'
@@ -23,6 +23,9 @@ jobs:
     timeout-minutes: 180
     env:
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_INCREMENTAL: "0"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_GHA_ENABLED: "true"
       PROTOC: /usr/bin/protoc
       CC_aarch64_linux_android: aarch64-linux-android28-clang
       CXX_aarch64_linux_android: aarch64-linux-android28-clang++
@@ -38,6 +41,14 @@ jobs:
         with:
           toolchain: "1.99.1"
           targets: aarch64-linux-android
+      - uses: mozilla-actions/sccache-action@fd02668681acd5f960e1372061bee5e3e987195c
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-sources-${{ runner.os }}-${{ hashFiles('codex-rs/Cargo.lock') }}
       - name: Install build tools
         run: |
           sudo apt-get update
@@ -62,7 +73,16 @@ jobs:
           sed -i '/crate::mxc_engine::run::log_policy_hash(request, logger);/i\    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]' "$file"
       - name: Build Codex
         working-directory: codex-rs
-        run: cargo build --release --target aarch64-linux-android --package codex-cli --bin codex
+        run: |
+          for experimental in 0 1; do
+            CODEX_APP_SERVER_SCHEMA_ROOT="$PWD/app-server-protocol/schema" \
+            CODEX_APP_SERVER_SCHEMA_EXPERIMENTAL="$experimental" \
+            cargo test --locked -p codex-app-server-protocol --lib schema_fixtures_tests::write_schema_fixtures_from_env -- --exact --ignored
+          done
+          cargo build --locked --release --target aarch64-linux-android --package codex-cli --bin codex
+      - name: Compiler cache statistics
+        if: always()
+        run: sccache --show-stats
       - name: Package Termux binary
         run: |
           mkdir -p dist

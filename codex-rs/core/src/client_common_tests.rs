@@ -102,6 +102,27 @@ fn standalone_context_projection_distinguishes_repeated_context_and_preserves_pr
     assert_ne!(extended[0].id(), extended[1].id());
 }
 
+#[test]
+fn standalone_context_projection_ids_include_unserialized_success_metadata() {
+    let context: ResponseItem = serde_json::from_value(serde_json::json!({
+        "type": "function_call_output", "name": "goal_objective", "output": "objective"
+    }))
+    .unwrap();
+    let mut succeeded = vec![context.clone()];
+    let mut failed = vec![context];
+    if let ResponseItem::FunctionCallOutput { output, .. } = &mut succeeded[0] {
+        output.success = Some(true);
+    }
+    if let ResponseItem::FunctionCallOutput { output, .. } = &mut failed[0] {
+        output.success = Some(false);
+    }
+    let ids = codex_thread_context_ids::ThreadContextIds::for_thread()
+        .request_ids(codex_protocol::ThreadId::new());
+    project_standalone_tool_outputs(&mut succeeded, &ids).unwrap();
+    project_standalone_tool_outputs(&mut failed, &ids).unwrap();
+    assert_ne!(succeeded[0].id(), failed[0].id());
+}
+
 fn empty_tools() -> Arc<RawValue> {
     Arc::from(RawValue::from_string("[]".to_string()).expect("valid tool JSON"))
 }

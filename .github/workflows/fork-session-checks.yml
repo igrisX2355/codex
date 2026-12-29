@@ -63,11 +63,29 @@ jobs:
             CODEX_APP_SERVER_SCHEMA_EXPERIMENTAL="$experimental" \
             cargo test --locked -p codex-app-server-protocol --lib schema_fixtures_tests::write_schema_fixtures_from_env -- --exact --ignored
           done
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e
+        with:
+          version: "0.13.5"
+      - name: Regenerate the Python contract
+        working-directory: sdk/python
+        env:
+          PYTHONPATH: src
+        run: |
+          uv sync --locked --only-group test
+          uv run --no-sync python scripts/update_sdk_artifacts.py generate-types
       - uses: actions/upload-artifact@v4
         with:
-          name: app-server-schema
-          path: codex-rs/app-server-protocol/schema
+          name: protocol-sdk-artifacts
+          path: |
+            codex-rs/app-server-protocol/schema
+            sdk/python/src/openai_codex/generated
+            sdk/python/src/openai_codex/api.py
           if-no-files-found: error
+      - name: Verify the Python contract
+        working-directory: sdk/python
+        env:
+          PYTHONPATH: src
+        run: uv run --no-sync python -m pytest tests/test_contract_generation.py
       - name: Verify app-server contract fixtures and resume policy
         run: cargo test --locked -p codex-app-server-protocol --lib
       - name: Goal context and provider capability unit tests
@@ -75,7 +93,7 @@ jobs:
           cargo test --locked -p codex-model-provider-info --lib
           cargo test --locked -p codex-core --lib standalone_context_projection
       - name: HTTP and WebSocket goal context regressions
-        run: cargo test --locked -p codex-core --test all standalone_goal_context_respects_provider_capability_on_both_transports
+        run: cargo test --locked -p codex-core --test all standalone_goal_context
       - name: Fresh-config resume and provider safety regressions
         run: |
           cargo test --locked -p codex-app-server --lib provider_resume
@@ -105,6 +123,8 @@ jobs:
           cargo test --locked -p codex-tui --lib dynamic_tools
       - name: Goal autopilot regressions
         run: cargo test --locked -p codex-goal-extension --test autopilot_intent
+      - name: Verify generated contracts are checked in
+        run: git diff --exit-code -- app-server-protocol/schema ../sdk/python/src/openai_codex/generated ../sdk/python/src/openai_codex/api.py
       - name: Compiler cache statistics
         if: always()
         run: sccache --show-stats

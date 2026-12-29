@@ -2493,6 +2493,52 @@ async fn responses_websocket_uses_previous_response_id_when_prefix_after_complet
     server.shutdown().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn standalone_goal_context_preserves_websocket_continuation() {
+    skip_if_no_network!();
+    let server = start_websocket_server(vec![vec![
+        vec![
+            ev_response_created("resp-1"),
+            ev_assistant_message("msg_1", "assistant output"),
+            ev_completed("resp-1"),
+        ],
+        vec![ev_response_created("resp-2"), ev_completed("resp-2")],
+    ]])
+    .await;
+    let mut provider = websocket_provider(&server);
+    provider.supports_standalone_tool_outputs = false;
+    let harness = websocket_harness_with_provider_options(provider, false, false, &[]).await;
+    let context: ResponseItem = serde_json::from_value(serde_json::json!({
+        "type": "function_call_output", "name": "goal_objective", "output": "retained objective"
+    }))
+    .unwrap();
+    let first_prompt = prompt_with_input(vec![context.clone(), message_item("hello")]);
+    let second_prompt = prompt_with_input(vec![
+        context,
+        message_item("hello"),
+        assistant_message_item("1", "assistant output"),
+        message_item("continue goal"),
+    ]);
+    let mut session = harness.client.new_session();
+    stream_until_complete(&mut session, &harness, &first_prompt).await;
+    stream_until_complete(&mut session, &harness, &second_prompt).await;
+    let connection = server.single_connection();
+    assert_eq!(connection.len(), 2);
+    let first = connection[0].body_json();
+    assert_eq!(first["input"][0]["type"], "message");
+    let second = connection[1].body_json();
+    assert_eq!(second["previous_response_id"], "resp-1");
+    assert_eq!(
+        second["input"],
+        serde_json::to_value(&second_prompt.input[3..]).unwrap()
+    );
+    assert!(matches!(
+        first_prompt.input[0],
+        ResponseItem::FunctionCallOutput { call_id: None, .. }
+    ));
+    server.shutdown().await;
+}
+
 #[test_case::test_case(vec![message_item("different")], "input_mismatch", "message"; "rewritten")]
 #[test_case::test_case(
     vec![ResponseItem::Compaction {

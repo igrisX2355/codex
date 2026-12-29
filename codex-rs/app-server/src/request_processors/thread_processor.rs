@@ -4515,6 +4515,11 @@ impl ThreadRequestProcessor {
             && let Some((source, _)) = thread_history.get_resumed_session_sources()
             && !can_accept_direct_input(thread_history.get_multi_agent_version(), &source)
         {
+            if use_current_config {
+                return Err(invalid_request(
+                    "cannot apply current configuration to a parent-owned thread; resume the parent of the subagent",
+                ));
+            }
             let ThreadResumeTarget::Client(request_id) = target else {
                 return Ok(ControlFlow::Break(()));
             };

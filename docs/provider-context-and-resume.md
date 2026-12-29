@@ -54,10 +54,23 @@ conversations, and remote/cloud ownership retain their existing settings policy.
 An invalid local config during resume is an error, not permission to silently
 reuse an old in-memory config.
 
+Only explicit launch model/effort choices are forwarded as overrides. Resolved
+values from the initial working directory are not pinned over configuration
+reloaded for the resumed thread's working directory. This avoids replacing a
+fresh project-specific model with an earlier in-memory selection.
+
 An idle, unobserved, directly addressable loaded thread can be shut down and
 resumed with current settings. An active/shared thread, or a parent-owned v2
 subagent, cannot be rebuilt this way; the server reports a conflict rather than
 silently ignoring the request or interrupting another owner's work.
+This policy also rejects cold direct resumes of parent-owned children; ordinary
+navigation still attaches through the existing parent-owned path.
+
+Portable context projection changes the wire role from a standalone tool result
+to an explicitly labeled user-context message. It preserves text and identifiers
+on real tools, but cannot reproduce every provider's native tool-role semantics.
+Native-capable providers should opt in instead. Conversation instructions and
+thread-owned state are preserved rather than treated as stale global config.
 
 Changing a provider is allowed for portable retained history. Before starting
 inference, the server rejects provider changes when retained history contains
@@ -76,6 +89,7 @@ cargo test --offline --locked -p codex-model-provider-info --lib
 cargo test --offline --locked -p codex-config --lib model_provider_proto
 cargo test --offline --locked -p codex-core --lib standalone_context_projection
 cargo test --offline --locked -p codex-core --test all standalone_goal_context_respects_provider_capability_on_both_transports
+cargo test --offline --locked -p codex-core --test all standalone_goal_context_preserves_websocket_continuation
 cargo test --offline --locked -p codex-app-server --lib provider_resume
 cargo test --offline --locked -p codex-app-server --test all thread_resume_current_config
 cargo test --offline --locked -p codex-tui --lib resume_model_settings_use_current_config
@@ -89,6 +103,17 @@ canonical input. Resume fixtures cover loading a changed on-disk model, clearing
 saved reasoning effort, current approval policy, and replacing an unavailable
 saved provider for portable history. Unit fixtures cover encrypted arguments,
 encrypted reasoning/compaction, and compacted replacement histories.
+
+The `test/goal-resume-9router` branch runs the fork regression workflow and the
+Termux Android ARM64 workflow. Both use sccache's GitHub Actions backend with
+incremental compilation disabled and cache Cargo source downloads. The first
+run populates the compiler cache; later runs can reuse compatible compilations.
+The only release build is `aarch64-linux-android`; Linux-hosted test executables
+are used for regression validation, not published as additional CLI builds.
+The build verifies the Android linker and AArch64 ELF architecture before
+uploading `codex-termux-aarch64` with a checksum. It does not install or replace
+the local binary. CI regenerates stable/experimental app-server exports and
+the Python contract and requires the generated artifacts to be checked in.
 
 For a deployment check, capture redacted request metadata and input item shapes
 at the Codex-to-9Router and 9Router-to-upstream boundaries. Never record API keys

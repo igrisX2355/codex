@@ -47,19 +47,8 @@ pub(super) fn resume_model_settings_for_overrides(
     let model = harness_overrides
         .model
         .clone()
-        .or_else(|| selected("model")?.as_str().map(str::to_owned))
-        .or_else(|| use_current_config.then(|| config.model.clone()).flatten());
-    let effort = selected("model_reasoning_effort")
-        .map(|value| serde_json::json!(value))
-        .or_else(|| {
-            use_current_config
-                .then(|| {
-                    config
-                        .model_reasoning_effort
-                        .map(|effort| serde_json::json!(effort))
-                })
-                .flatten()
-        });
+        .or_else(|| selected("model")?.as_str().map(str::to_owned));
+    let effort = selected("model_reasoning_effort").map(|value| serde_json::json!(value));
     if use_current_config
         || model.is_some()
         || effort.is_some()
@@ -1829,7 +1818,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resume_model_settings_use_current_config_and_explicit_launch_choices() {
+    async fn resume_model_settings_use_current_config_without_pinning_old_resolved_values() {
         let mut app = make_test_app().await;
         let current_settings = |app: &App| {
             super::resume_model_settings_for_overrides(
@@ -1844,8 +1833,8 @@ mod tests {
         assert_eq!(
             current_settings(&app),
             crate::app_server_session::ResumeModelSettings::Launch {
-                model: Some("configured-model".into()),
-                effort: Some(serde_json::json!("high")),
+                model: None,
+                effort: None,
             }
         );
         app.config.model = None;

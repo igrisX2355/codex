@@ -5783,6 +5783,17 @@
             "null"
           ]
         },
+        "settingsSource": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ThreadResumeSettingsSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Omission preserves saved-setting resume behavior. Local CLI launches use currentConfig."
+        },
         "threadId": {
           "type": "string"
         }
@@ -5791,6 +5802,24 @@
         "threadId"
       ],
       "type": "object"
+    },
+    "ThreadResumeSettingsSource": {
+      "oneOf": [
+        {
+          "description": "Restore saved settings, subject to explicit request overrides.",
+          "enum": [
+            "saved"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Reload current configuration without restoring saved execution settings.",
+          "enum": [
+            "currentConfig"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "ThreadRevertParams": {
       "description": "Replace a paginated thread's durable history with the prefix before one turn.\n\nThis only changes persisted conversation history. It does not revert local file changes.",

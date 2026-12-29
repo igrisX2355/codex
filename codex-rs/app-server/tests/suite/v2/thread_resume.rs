@@ -7398,6 +7398,45 @@ async fn thread_resume_current_config_reloads_disk_instead_of_saved_settings() -
     Ok(())
 }
 
+#[tokio::test]
+async fn thread_resume_current_config_rejects_active_thread_without_interrupting_it() -> Result<()>
+{
+    let mut running = RunningTurn::start("keep running").await?;
+    let resume_id = running
+        .app
+        .send_thread_resume_request(ThreadResumeParams {
+            thread_id: running.thread.id.clone(),
+            settings_source: Some(
+                codex_app_server_protocol::ThreadResumeSettingsSource::CurrentConfig,
+            ),
+            ..Default::default()
+        })
+        .await?;
+    let error = timeout(
+        DEFAULT_READ_TIMEOUT,
+        running
+            .app
+            .read_stream_until_error_message(RequestId::Integer(resume_id)),
+    )
+    .await??;
+    assert!(
+        error
+            .error
+            .message
+            .contains("cannot apply current configuration")
+    );
+    running.release.send(()).expect("release running turn");
+    expect_turn_completed(
+        &mut running.app,
+        &running.thread.id,
+        &running.turn.id,
+        TurnStatus::Completed,
+    )
+    .await?;
+    running.server.shutdown().await;
+    Ok(())
+}
+
 #[test_case::test_case(false, false; "missing_definition_config_override")]
 #[test_case::test_case(false, true; "missing_definition_typed_override")]
 #[test_case::test_case(true, false; "policy_conflict_config_override")]

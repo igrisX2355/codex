@@ -240,7 +240,7 @@ pub struct ModelProviderInfo {
     #[serde(default)]
     pub supports_standalone_web_search: bool,
     /// Accept named standalone function outputs without call IDs. Other providers receive
-    /// equivalent untrusted user-message context on both Responses transports.
+    /// labeled untrusted user-message context on both Responses transports.
     #[serde(default)]
     pub supports_standalone_tool_outputs: bool,
     /// Runtime-only opt-in for internal metadata, independent of the destination check.

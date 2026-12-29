@@ -87,6 +87,8 @@ jobs:
         run: |
           mkdir -p dist
           cp codex-rs/target/aarch64-linux-android/release/codex dist/codex-aarch64-linux-android
+          readelf -h dist/codex-aarch64-linux-android | grep -F 'AArch64'
+          readelf -l dist/codex-aarch64-linux-android | grep -F '/system/bin/linker64'
           tar -C dist -czf codex-termux-aarch64.tar.gz codex-aarch64-linux-android
           sha256sum codex-termux-aarch64.tar.gz > codex-termux-aarch64.tar.gz.sha256
       - uses: actions/upload-artifact@v4

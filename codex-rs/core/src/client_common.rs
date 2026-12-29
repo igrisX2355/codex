@@ -111,13 +111,13 @@ pub(crate) fn project_standalone_tool_outputs(
                 "Standalone tool context requires a nonempty name".to_string(),
             ));
         }
-        let id = ids.id_by_content("msg", &serde_json::to_vec(&(position, &*item))?);
         let context = serde_json::to_string(&serde_json::json!({
             "namespace": namespace,
             "name": name,
             "output": text,
             "success": output.success,
         }))?;
+        let id = ids.id_by_content("msg", &serde_json::to_vec(&(position, &*item, &context))?);
         *item = ResponseItem::Message {
             id: Some(id),
             role: "user".to_string(),

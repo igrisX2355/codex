@@ -27556,6 +27556,17 @@
               "null"
             ]
           },
+          "settingsSource": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/v2/ThreadResumeSettingsSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omission preserves saved-setting resume behavior. Local CLI launches use currentConfig."
+          },
           "threadId": {
             "type": "string"
           }
@@ -27679,6 +27690,24 @@
         ],
         "title": "ThreadResumeResponse",
         "type": "object"
+      },
+      "ThreadResumeSettingsSource": {
+        "oneOf": [
+          {
+            "description": "Restore saved settings, subject to explicit request overrides.",
+            "enum": [
+              "saved"
+            ],
+            "type": "string"
+          },
+          {
+            "description": "Reload current configuration without restoring saved execution settings.",
+            "enum": [
+              "currentConfig"
+            ],
+            "type": "string"
+          }
+        ]
       },
       "ThreadRevertParams": {
         "$schema": "http://json-schema.org/draft-07/schema#",

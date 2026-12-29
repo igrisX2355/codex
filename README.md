@@ -1,8 +1,12 @@
 # Custom Codex: Windows and Termux
 
-This fork's custom source is on **`termux-build`**. The upstream introduction
-and installers are preserved below, but those installers do **not** install this
-fork's changes.
+Custom source is on **`main`**. Latest changes:
+- **9Router goals:** preserve native goal context and real tool-call IDs on HTTP and WebSocket.
+- **Fresh resume settings:** local CLI restarts/resumes use the current config, including model changes.
+- **Builds:** Windows x64 and Termux Android ARM64 artifacts are available from successful Actions runs.
+
+See [goal compatibility and resume details](docs/provider-context-and-resume.md).
+The upstream introduction and installers remain below; those installers do **not** install this fork's changes.
 
 ## Fork changes and usage
 
@@ -53,8 +57,9 @@ reset. See [configuration details](docs/config.md#fork-specific-session-options)
 
 ### Download and run this fork
 
-Open this repository's **Actions** tab, choose a successful run on
-`termux-build`, and download the artifact from the matching commit:
+Open this repository's **Actions** tab, choose a successful run for the desired
+source commit, and download its artifact. Builds can also be started manually
+with **Run workflow**, selecting the desired branch (including `main`):
 
 | Workflow | Artifact | Contents |
 | --- | --- | --- |
@@ -81,6 +86,9 @@ to confirm which installation is selected. On Windows, extract the inner
 `.\codex.exe --no-daemon` from PowerShell. These are custom build artifacts,
 not a guarantee of a complete standalone daemon installation; use `--no-daemon`
 if the CLI reports that no complete local package is available.
+
+If an existing launcher runs `codex-native`, preserve that launcher and replace
+only its native executable after closing old sessions.
 
 Your config and sessions continue to use `~/.codex` unless `CODEX_HOME` overrides
 it. Back up that directory before replacing an existing installation. Do not
